@@ -1,20 +1,180 @@
 
-
+import json
 import shutil
 import subprocess
+import tempfile
+import tkinter as tk
 from pathlib import Path
+from tkinter import filedialog
+
+_SCRIPT_DIR = Path(__file__).resolve().parent
+_UNREAL_PAK_EXE = _SCRIPT_DIR / "UnrealPak.exe"
+_PATHS_CONFIG_FILE = _SCRIPT_DIR / "file_ops_paths.json"
+_PAK_CHUNK_NAME = "pakchunk99-XXX-P"
 
 
+def _load_paths_config() -> dict[str, str]:
+    if not _PATHS_CONFIG_FILE.exists():
+        return {}
+    try:
+        with open(_PATHS_CONFIG_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return {
+            "ue_project_dir": (data.get("ue_project_dir") or "").strip(),
+            "sifu_dir": (data.get("sifu_dir") or "").strip(),
+        }
+    except (json.JSONDecodeError, OSError) as e:
+        print(f" 读取路径配置失败: {e}")
+        return {}
 
 
-def build_sifu_mod():
+def _save_paths_config(**kwargs: Path) -> None:
+    config = _load_paths_config()
+    for key, value in kwargs.items():
+        config[key] = str(value)
+    with open(_PATHS_CONFIG_FILE, "w", encoding="utf-8") as f:
+        json.dump(config, f, ensure_ascii=False, indent=2)
+    print(f" 路径已保存到: {_PATHS_CONFIG_FILE}")
+
+
+UE_PROJECT_DIR: Path | None = None
+SIFU_DIR: Path | None = None
+
+
+def _pick_directory(title: str, initial_dir: str = "") -> Path | None:
+    root = tk.Tk()
+    root.withdraw()
+    path = filedialog.askdirectory(title=title, initialdir=initial_dir or None)
+    root.destroy()
+    return Path(path) if path else None
+
+
+def _resolve_characters_dir(ue_project_dir: Path) -> Path:
+    # Saved/Cooked/WindowsNoEditor/{项目名}/Content/Characters
+    project_name = ue_project_dir.name
+    return (
+        ue_project_dir
+        / "Saved"
+        / "Cooked"
+        / "WindowsNoEditor"
+        / project_name
+        / "Content"
+        / "Characters"
+    )
+
+
+def _resolve_paks_dir(sifu_dir: Path) -> Path:
+    """解析 Content/Paks 目录。支持 E:/game/Sifu 与 E:/game/Sifu/Sifu 两种选法。"""
+    if sifu_dir.name == "Paks":
+        return sifu_dir
+    if sifu_dir.name == "~mods":
+        return sifu_dir.parent
+
+    candidates = [
+        sifu_dir / "Sifu" / "Content" / "Paks",
+        sifu_dir / "Content" / "Paks",
+    ]
+    for path in candidates:
+        if path.exists():
+            return path
+    return candidates[0]
+
+
+def _resolve_mod_dir(sifu_dir: Path) -> Path:
+    if sifu_dir.name == "~mods":
+        return sifu_dir
+    return _resolve_paks_dir(sifu_dir) / "~mods"
+
+
+def _resolve_path(
+    config_key: str,
+    pick_title: str,
+    error_message: str,
+    override: Path | str = "",
+) -> tuple[Path | None, str | None]:
+    """从 JSON 读取路径；未配置或不存在则弹窗选择，选择后写回 JSON。"""
+    global UE_PROJECT_DIR, SIFU_DIR
+
+    if override:
+        path = Path(override)
+        if path.exists():
+            _save_paths_config(**{config_key: path})
+            if config_key == "ue_project_dir":
+                UE_PROJECT_DIR = path
+            else:
+                SIFU_DIR = path
+            return path, None
+
+    config = _load_paths_config()
+    path_str = config.get(config_key, "")
+    path = Path(path_str) if path_str else None
+
+    if path and path.exists():
+        if config_key == "ue_project_dir":
+            UE_PROJECT_DIR = path
+        else:
+            SIFU_DIR = path
+        return path, None
+
+    if path:
+        print(f" 路径不存在: {path}")
+    else:
+        print(f" 未配置 {config_key}，请选择目录")
+
+    initial = ""
+    if path and path.parent.exists():
+        initial = str(path.parent)
+    elif path:
+        initial = str(path)
+
+    picked = _pick_directory(pick_title, initial_dir=initial)
+    if not picked:
+        return None, error_message
+
+    _save_paths_config(**{config_key: picked})
+    if config_key == "ue_project_dir":
+        UE_PROJECT_DIR = picked
+    else:
+        SIFU_DIR = picked
+    print(f" 已更新路径: {picked}")
+    return picked, None
+
+
+def build_sifu_mod(ue_project_dir: Path | str = "", sifu_dir: Path | str = ""):
     """
-    执行Sifu MOD构建流程
+    执行 Sifu MOD 构建流程。
+    路径优先从 file_ops_paths.json 读取；没有或不存在则弹窗选择并写回 JSON。
     """
+    ue, err = _resolve_path(
+        "ue_project_dir",
+        "选择 UE 项目文件夹（如 E:/blender/ue4）",
+        "未选择 UE 项目文件夹",
+        override=ue_project_dir,
+    )
+    if err:
+        return {"status": "error", "message": err}
 
+    sifu, err = _resolve_path(
+        "sifu_dir",
+        "选择 Sifu 游戏目录（或 Content/Paks/~mods）",
+        "未选择 Sifu 目录",
+        override=sifu_dir,
+    )
+    if err:
+        return {"status": "error", "message": err}
+
+    ue_project_dir = ue
+    sifu_dir = sifu
+
+    char_dir = _resolve_characters_dir(ue_project_dir)
+    target_mod_dir = _resolve_mod_dir(sifu_dir)
+    source_sig_path = _resolve_paks_dir(sifu_dir) / "pakchunk0-WindowsNoEditor.sig"
 
     # ================ 第一步：删除 Characters 中的 _Shared 和 Skeleton ================
-    char_dir = Path(r"E:\blender\ue4\character\Saved\Cooked\WindowsNoEditor\new\Content\Characters")
+    if not char_dir.exists():
+        print(" 错误：Characters 目录不存在！")
+        print(f"  {char_dir}")
+        return {"status": "error", "message": f"Characters 目录不存在: {char_dir}"}
 
     if (char_dir / "_Shared").exists():
         shutil.rmtree(char_dir / "_Shared")
@@ -26,22 +186,20 @@ def build_sifu_mod():
 
     print()
 
-    # ================ 第二步：复制 Characters 到 pakchunk99-XXX-P\Sifu\Content\Characters ================
-    source_dir = char_dir
-    target_char_dir = Path(r"E:\blender\pakchunk99-XXX-P\Sifu\Content\Characters")
+    # ================ 第二步：复制到临时目录（用于 UnrealPak 打包） ================
+    work_dir = Path(tempfile.mkdtemp(prefix="sifu_mod_"))
+    pak_folder = work_dir / _PAK_CHUNK_NAME
+    target_char_dir = pak_folder / "Sifu" / "Content" / "Characters"
 
-    if not source_dir.exists():
-        print(" 错误：源目录不存在！")
-        print(f"  {source_dir}")
-        return {"status": "error", "message": f"源目录不存在: {source_dir}"}
+    print(f" 临时工作目录: {work_dir}")
 
     if target_char_dir.exists():
         shutil.rmtree(target_char_dir)
-        print(" 已删除旧的目标 Characters 文件夹")
+        print(" 已删除旧的临时 Characters 文件夹")
 
-    print("正在复制 Characters 到 Sifu 项目...")
+    print("正在复制 Characters 到临时目录...")
     try:
-        shutil.copytree(source_dir, target_char_dir)
+        shutil.copytree(char_dir, target_char_dir)
         print(" Characters 复制成功")
     except Exception as e:
         print(f" 复制失败：{e}")
@@ -50,26 +208,23 @@ def build_sifu_mod():
     print()
 
     # ================ 第三步：调用 UnrealPak 打包生成 .pak 文件 ================
-    unreal_pak_exe = Path(r"E:\blender\Sifu-MOD-TOOL\UnrealPak\UnrealPak.exe")
-    pak_folder = Path(r"E:\blender\pakchunk99-XXX-P")
-    filelist_path = Path(r"E:\blender\Sifu-MOD-TOOL\UnrealPak\filelist.txt")
+    unreal_pak_exe = _UNREAL_PAK_EXE
+    filelist_path = work_dir / "filelist.txt"
 
     if not unreal_pak_exe.exists():
         print(" 错误：UnrealPak.exe 不存在！")
         print(f"  {unreal_pak_exe}")
         return {"status": "error", "message": f"UnrealPak.exe 不存在: {unreal_pak_exe}"}
 
-    # 删除已存在的 .pak 文件
     pak_file = Path(f"{pak_folder}.pak")
     if pak_file.exists():
         print(f"正在删除已存在的 .pak 文件: {pak_file}")
         pak_file.unlink()
         print(" 已删除旧的 .pak 文件")
 
-    # 创建 filelist.txt（与批处理文件相同的方式）
     print("正在创建文件列表...")
     try:
-        with open(filelist_path, 'w', encoding='utf-8') as f:
+        with open(filelist_path, "w", encoding="utf-8") as f:
             f.write(f'"{pak_folder}\\*.*" "..\\..\\..\\Characters"')
         print(" 文件列表创建成功")
     except Exception as e:
@@ -78,7 +233,6 @@ def build_sifu_mod():
 
     print("正在调用 UnrealPak 打包...")
     try:
-        # 直接调用 UnrealPak.exe
         cmd = f'"{unreal_pak_exe}" "{pak_file}" -create="{filelist_path}" -compress'
         print(f"执行命令: {cmd}")
 
@@ -88,15 +242,14 @@ def build_sifu_mod():
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            encoding='gbk',
-            errors='replace'
+            encoding="gbk",
+            errors="replace",
         )
 
         if result.returncode != 0:
             print(f" 打包警告！返回码: {result.returncode}")
             print(f"错误信息: {result.stderr}")
             print(f"输出信息: {result.stdout}")
-            # 不要立即返回错误，先检查 .pak 文件是否已生成
         else:
             print(" 打包成功！")
             try:
@@ -106,26 +259,22 @@ def build_sifu_mod():
     except Exception as e:
         print(f" 打包过程中出现错误：{e}")
         import traceback
+
         error_detail = traceback.format_exc()
         print(f"详细错误: {error_detail}")
         return {"status": "error", "message": f"打包过程中出现错误: {e}", "detail": error_detail}
 
-    # 检查是否生成了 .pak 文件
-    pak_file = Path(f"{pak_folder}.pak")
-    if pak_file.exists():
-        print(" .pak 文件已生成：")
-        print(f"  {pak_file}")
-    else:
+    if not pak_file.exists():
         print(" 打包失败：未生成 .pak 文件！")
         return {"status": "error", "message": "打包失败：未生成 .pak 文件"}
 
+    print(" .pak 文件已生成：")
+    print(f"  {pak_file}")
     print()
 
     # ================ 第四步：将 .pak 文件复制到游戏 MOD 目录 ================
-    target_mod_dir = Path(r"G:\Sifu\Sifu\Content\Paks\~mods")
-    target_pak = target_mod_dir / f"{pak_folder.name}.pak"
+    target_pak = target_mod_dir / f"{_PAK_CHUNK_NAME}.pak"
 
-    # 如果 ~mods 目录不存在，则创建它
     target_mod_dir.mkdir(parents=True, exist_ok=True)
     print(" MOD 目录已准备：")
     print(f"  {target_mod_dir}")
@@ -137,18 +286,10 @@ def build_sifu_mod():
     except Exception as e:
         print(f" 复制 MOD 文件失败：{e}")
         return {"status": "error", "message": f"复制 MOD 文件失败: {e}"}
-    try:
-        shutil.copy2(pak_file, target_pak)
-        print(" 已替换 MOD 文件到：")
-        print(f"  {target_pak}")
-    except Exception as e:
-        print(f" 复制 MOD 文件失败：{e}")
-        return {"status": "error", "message": f"复制 MOD 文件失败: {e}"}
 
     # ================ 第五步：处理签名文件 ================
-    sig_filename = f"{pak_folder.name}.sig"
+    sig_filename = f"{_PAK_CHUNK_NAME}.sig"
     target_sig_path = target_mod_dir / sig_filename
-    source_sig_path = Path(r"G:\Sifu\Sifu\Content\Paks\pakchunk0-WindowsNoEditor.sig")
 
     if not target_sig_path.exists():
         if source_sig_path.exists():
@@ -158,13 +299,22 @@ def build_sifu_mod():
                 print(f"  {target_sig_path}")
             except Exception as e:
                 print(f" 复制签名文件失败：{e}")
-                # 这里不返回错误，因为签名文件可能不是必需的
         else:
             print(f" 源签名文件不存在：{source_sig_path}")
     else:
         print(f" 签名文件已存在：{target_sig_path}")
 
-    return {"status": "success", "result": "MOD build completed and game launched"}
+    try:
+        shutil.rmtree(work_dir)
+        print(f" 已清理临时目录: {work_dir}")
+    except Exception as e:
+        print(f" 清理临时目录失败（可手动删除）: {e}")
+
+    return {
+        "status": "success",
+        "result": "MOD build completed",
+        "pak_file": str(target_pak),
+    }
 
 
 if __name__ == "__main__":

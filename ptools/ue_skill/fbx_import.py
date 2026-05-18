@@ -5,43 +5,54 @@ import argparse
 
 from ue_api import send_python_code_request
 
-def send_fbx_import_request(host="localhost", port=8070):
+def send_fbx_import_request(fbx_path: str = "", host="localhost", port=8070):
     """
-    发送FBX导入请求到服务器 - 使用固定路径
+    发送FBX导入请求到服务器
     """
-    code = """
+    if not fbx_path:
+        import tkinter as tk
+        from tkinter import filedialog
+
+        root = tk.Tk()
+        root.withdraw()
+        fbx_path = filedialog.askopenfilename(
+            title="选择FBX文件",
+            filetypes=[("FBX files", "*.fbx"), ("All files", "*.*")]
+        )
+        root.destroy()
+
+        if not fbx_path:
+            return {"status": "error", "message": "未选择文件"}
+
+    fbx_path = fbx_path.replace("\\", "/")
+
+    code = f"""
 import unreal
 import os
 
 # 检查文件是否存在
-fbx_path = "E:/blender/SK_W_MainChar_01.fbx"
+fbx_path = r"{fbx_path}"
 print(fbx_path)
 destination_path = "/Game/Characters/MainChar/W/Meshes"
 
-# 清空目标文件夹中的所有资产
-print(f"正在扫描文件夹: {destination_path}")
-asset_registry = unreal.AssetRegistryHelpers.get_asset_registry()
-filter = unreal.ARFilter(recursive_paths=True)
-filter.package_paths.append(destination_path)
-
-assets = asset_registry.get_assets(filter)
-print(f"在 {destination_path} 中找到 {len(assets)} 个资产")
-
-asset_paths = []
-for asset_data in assets:
-    print(f"找到资产: {asset_data.object_path}")
-    asset_paths.append(str(asset_data.object_path))
+# 清空目标文件夹中的所有资产（需启用 Editor Scripting Utilities 插件）
+print(f"正在扫描文件夹: {{destination_path}}")
+asset_paths = unreal.EditorAssetLibrary.list_assets(
+    destination_path, recursive=True, include_folder=False
+)
+print(f"在 {{destination_path}} 中找到 {{len(asset_paths)}} 个资产")
 
 deleted = []
 for path in asset_paths:
+    print(f"找到资产: {{path}}")
     success = unreal.EditorAssetLibrary.delete_asset(path)
     if success:
-        print(f"成功删除资产: {path}")
+        print(f"成功删除资产: {{path}}")
         deleted.append(path)
     else:
-        print(f"删除资产失败: {path} - 可能被引用或锁定")
+        print(f"删除资产失败: {{path}} - 可能被引用或锁定")
 
-print(f"共删除 {len(deleted)} 个资产。")
+print(f"共删除 {{len(deleted)}} 个资产。")
 
 if not os.path.exists(fbx_path):
     result = "文件路径无效: " + fbx_path

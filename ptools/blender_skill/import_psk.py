@@ -6,9 +6,24 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from blender_api import _send_code_to_exec
 
 
-def import_psk():
+def import_psk(filepath: str = ""):
     """导入PSK文件"""
-    code = '''import bpy
+    if not filepath:
+        import tkinter as tk
+        from tkinter import filedialog
+
+        root = tk.Tk()
+        root.withdraw()
+        filepath = filedialog.askopenfilename(
+            title="选择PSK文件",
+            filetypes=[("PSK files", "*.psk"), ("All files", "*.*")]
+        )
+        root.destroy()
+
+        if not filepath:
+            return {"status": "error", "message": "未选择文件"}
+
+    code = f'''import bpy
 try:
     from io_scene_psk_psa.psk.reader import read_psk
     from io_scene_psk_psa.psk.importer import import_psk, PskImportOptions
@@ -17,9 +32,9 @@ try:
     options.should_import_mesh = True
     options.should_import_skeleton = True
     options.scale = 1.0
-    psk = read_psk('E:/blender/SK_W_MainChar_01.psk')
+    psk = read_psk(r"{filepath}")
     result_val = import_psk(psk, bpy.context, options)
-    result = {"status": "success", "message": f"PSK文件导入成功: {result_val}"}
+    result = {{"status": "success", "message": f"PSK文件导入成功: {{result_val}}"}}
     import bpy
     import mathutils
 
@@ -96,11 +111,11 @@ try:
             if armature_obj:
                 # 3. 绕世界原点缩放骨骼的 rest pose（关键！）
                 scale_armature_rest_pose_around_origin(armature_obj, scale_factor)
-                print(f"✅ 成功：ObjectName 及其绑定骨架已绕世界原点 (0,0,0) 等比缩放（因子: {scale_factor:.6f})")
+                print(f"✅ 成功：ObjectName 及其绑定骨架已绕世界原点 (0,0,0) 等比缩放（因子: {{scale_factor:.6f}})")
             else:
-                print(f"✅ 成功：ObjectName mesh 已绕世界原点缩放（因子: {scale_factor:.6f}），无绑定骨架")
+                print(f"✅ 成功：ObjectName mesh 已绕世界原点缩放（因子: {{scale_factor:.6f}}），无绑定骨架")
 except Exception as e:
-    result = {"status": "error", "message": f"PSK文件导入失败: {str(e)}"}'''
+    result = {{"status": "error", "message": f"PSK文件导入失败: {{str(e)}}"}}'''
     return _send_code_to_exec(code)
 
 if __name__ == "__main__":
