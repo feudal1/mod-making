@@ -10,7 +10,7 @@ import shutil
 from pathlib import Path
 
 
-from ue_api import send_python_code_request
+from .ue_api import send_python_code_request
 
 
 def move_textures_to_folder():

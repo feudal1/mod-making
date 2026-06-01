@@ -6,8 +6,11 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from blender_api import _send_code_to_exec
 
 
+_PSK_EXTENSIONS = (".psk", ".pskx")
+
+
 def import_psk(filepath: str = ""):
-    """导入PSK文件"""
+    """导入 PSK / PSKX 文件"""
     if not filepath:
         import tkinter as tk
         from tkinter import filedialog
@@ -15,13 +18,25 @@ def import_psk(filepath: str = ""):
         root = tk.Tk()
         root.withdraw()
         filepath = filedialog.askopenfilename(
-            title="选择PSK文件",
-            filetypes=[("PSK files", "*.psk"), ("All files", "*.*")]
+            title="选择 PSK / PSKX 文件",
+            filetypes=[
+                ("PSK / PSKX files", "*.psk;*.pskx"),
+                ("PSK files", "*.psk"),
+                ("PSKX files", "*.pskx"),
+                ("All files", "*.*"),
+            ],
         )
         root.destroy()
 
         if not filepath:
             return {"status": "error", "message": "未选择文件"}
+
+    ext = os.path.splitext(filepath)[1].lower()
+    if ext not in _PSK_EXTENSIONS:
+        return {
+            "status": "error",
+            "message": f"不支持的文件类型: {ext or '(无扩展名)'}，请选择 .psk 或 .pskx",
+        }
 
     code = f'''import bpy
 try:
@@ -34,7 +49,7 @@ try:
     options.scale = 1.0
     psk = read_psk(r"{filepath}")
     result_val = import_psk(psk, bpy.context, options)
-    result = {{"status": "success", "message": f"PSK文件导入成功: {{result_val}}"}}
+    result = {{"status": "success", "message": f"PSK/PSKX 文件导入成功: {{result_val}}"}}
     import bpy
     import mathutils
 
@@ -115,7 +130,7 @@ try:
             else:
                 print(f"✅ 成功：ObjectName mesh 已绕世界原点缩放（因子: {{scale_factor:.6f}}），无绑定骨架")
 except Exception as e:
-    result = {{"status": "error", "message": f"PSK文件导入失败: {{str(e)}}"}}'''
+    result = {{"status": "error", "message": f"PSK/PSKX 文件导入失败: {{str(e)}}"}}'''
     return _send_code_to_exec(code)
 
 if __name__ == "__main__":

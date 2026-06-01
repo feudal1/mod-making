@@ -3,7 +3,7 @@
 import argparse
 
 
-from ue_api import send_python_code_request
+from .ue_api import send_python_code_request
 
 def send_fbx_import_request(fbx_path: str = "", host="localhost", port=8070):
     """
