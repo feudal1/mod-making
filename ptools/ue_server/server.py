@@ -16,11 +16,11 @@ def execute_unreal_command(code_string):
         unreal.log(f"执行的代码:\n{code_string}")
         # 使用globals()和locals()提供当前环境的上下文
         # exec执行代码并捕获输出
-        local_vars = {'unreal': unreal}
-        # 使用compile来预编译代码，可以更好地处理多行代码
+        namespace = {'unreal': unreal}
         compiled_code = compile(code_string, '<string>', 'exec')
-        
-        exec(compiled_code, globals(), local_vars)
+        exec(compiled_code, namespace, namespace)
+        if 'result' in namespace and namespace['result'] is not None:
+            return str(namespace['result'])
         return "代码执行成功"
     except SyntaxError as e:
         error_msg = f"语法错误: {str(e)} (文件: {e.filename}, 行号: {e.lineno}, 文本: {e.text})"
