@@ -51,16 +51,25 @@ def _pick_directory(title: str, initial_dir: str = "") -> Path | None:
 
 def _resolve_characters_dir(ue_project_dir: Path) -> Path:
     # Saved/Cooked/WindowsNoEditor/{项目名}/Content/Characters
-    project_name = ue_project_dir.name
-    return (
-        ue_project_dir
-        / "Saved"
-        / "Cooked"
-        / "WindowsNoEditor"
-        / project_name
-        / "Content"
-        / "Characters"
-    )
+    # 项目名取 .uproject 文件名；目录名与项目名不一致（如 "我的项目 4.26"）时也能命中。
+    cooked_root = ue_project_dir / "Saved" / "Cooked" / "WindowsNoEditor"
+    uprojects = list(ue_project_dir.glob("*.uproject"))
+    if uprojects:
+        candidates = [cooked_root / uprojects[0].stem / "Content" / "Characters"]
+    else:
+        candidates = []
+    if cooked_root.is_dir():
+        candidates.extend(
+            sorted(
+                (d for d in cooked_root.iterdir() if (d / "Content" / "Characters").is_dir()),
+                key=lambda d: d.stat().st_mtime,
+                reverse=True,
+            )
+        )
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return candidates[0] if candidates else cooked_root / ue_project_dir.name / "Content" / "Characters"
 
 
 def _resolve_paks_dir(sifu_dir: Path) -> Path:

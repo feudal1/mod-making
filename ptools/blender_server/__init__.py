@@ -1,178 +1,244 @@
-"""Blender FastAPI Server Plugin  
-Blender FastAPI服务器插件，允许通过HTTP POST请求安全地控制Blender  
+"""Blender HTTP 执行服务插件。
+
+FastAPI/Uvicorn 存在时可使用它们；否则自动使用 Python 标准库 HTTP 服务，
+因此 Blender 2.93 无需额外安装第三方包也能提供 /exec。
 """
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Callable, Dict
 
 import bpy
-import sys
-import os
-from bpy.props import IntProperty, StringProperty, BoolProperty
-from bpy.types import AddonPreferences, Operator, Panel
-import subprocess
-import importlib
-import threading
-import queue
-import time
-from typing import Callable, Any, Dict
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
-import uvicorn
-import json
+from bpy.types import Panel
 
-# 将当前目录添加到Python路径
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+try:
+    from fastapi import FastAPI, Request
+    import uvicorn
+except ImportError:  # Blender 内置 Python 的最小安装不含第三方依赖时走此分支
+    FastAPI = None  # type: ignore[assignment]
+    Request = None  # type: ignore[assignment]
+    uvicorn = None
 
-# 初始化FastAPI应用
-app = FastAPI(title="Blender API Server", version="1.0.0")
 
-# 用于主线程与后台线程通信的队列（工具名 -> (event, result)）
-_timer_results: Dict[str, Any] = {}
-_timer_lock = threading.Lock()
-
-# 服务器线程变量
-server_thread = None
-server_running = False
-
-def _run_in_main_thread(tool_name: str, func: Callable[[], Any]) -> Any:
-    """将函数调度到主线程执行并等待结果"""
-    event = threading.Event()
-    result_container = {}
-    def timer_func():
-        try:
-            result_container['value'] = func()
-        except Exception as e:
-            result_container['error'] = str(e)
-        finally:
-            with _timer_lock:
-                _timer_results[tool_name] = (event, result_container)
-            event.set()
-        return None  # 不重复执行
-    # 注册定时器（主线程执行）
-    bpy.app.timers.register(timer_func)
-    # 等待主线程执行完成
-    event.wait(timeout=30)  # 设置超时时间
-    # 清理并返回结果
-    with _timer_lock:
-        _timer_results.pop(tool_name, None)
-    if 'error' in result_container:
-        raise RuntimeError(result_container['error'])
-    return result_container['value']
-
-# FastAPI路由定义
-@app.get("/")
-async def root():
-    """根路径，返回API信息"""
-    return {
-        "message": "Blender FastAPI Server is running",
-        "version": "1.0.0",
-        "available_endpoints": [
-            "/exec"
-        ]
-    }
-
-@app.post("/exec")
-async def exec_code_endpoint(request: Request):
-    """执行代码接口 - 在主线程中动态执行传入的代码"""
-    data = await request.json()
-    code = data.get("code", "")
-    params = data.get("params", {})
-    
-    if not code:
-        return {"status": "error", "message": "未提供要执行的代码"}
-    
-    # 定义在主线程执行的函数
-    def _execute_code_in_main_thread():
-        # 创建局部命名空间
-        local_vars = {
-            'bpy': bpy,
-            'mathutils': __import__('mathutils'),
-            'os': __import__('os'),
-            'sys': __import__('sys'),
-            'json': __import__('json'),
-            **params
-        }
-        
-        # 直接执行代码，不使用try-except来查看具体错误
-        exec(code, {"__builtins__": __builtins__}, local_vars)
-        return local_vars.get('result', {"status": "success", "message": "代码执行完成"})
-    
-    # 使用主线程执行
-    result = _run_in_main_thread('exec_code', _execute_code_in_main_thread)
-    return result
-
-def run_fastapi_server():
-    """运行FastAPI服务器"""
-    global server_running
-    try:
-        server_running = True
-        uvicorn.run(app, host="0.0.0.0", port=3000, log_level="info")
-    except Exception as e:
-        print(f"FastAPI Server Error: {e}")
-    finally:
-        server_running = False
-
-# 插件UI和启动逻辑
 bl_info = {
-    "name": "Blender FastAPI Server",
-    "author": "Your Name",
-    "version": (1, 0, 0),
+    "name": "Blender HTTP Server",
+    "author": "ptools",
+    "version": (1, 1, 0),
     "blender": (2, 80, 0),
-    "location": "View3D > Sidebar > FastAPI Server",
-    "description": "提供FastAPI HTTP接口来安全控制Blender",
+    "location": "View3D > Sidebar > Blender HTTP Server",
+    "description": "提供本机 HTTP/JSON 接口执行 Blender Python；无第三方依赖时使用标准库服务",
     "warning": "",
-    "doc_url": "",
     "category": "Development",
 }
 
+HOST = os.environ.get("BLENDER_SERVER_HOST", "127.0.0.1")
+PORT = int(os.environ.get("BLENDER_SERVER_PORT", "3000"))
+app = None  # 兼容旧版插件对模块级 app 的引用；标准库模式不需要它。
+
+_timer_lock = threading.Lock()
+_server_lock = threading.Lock()
+_server: Any = None
+server_thread = None
+server_running = False
+
+
+def _run_in_main_thread(func: Callable[[], Any], timeout: float = 30) -> Any:
+    """将函数调度到 Blender 主线程执行并等待结果。"""
+    event = threading.Event()
+    result: Dict[str, Any] = {}
+
+    def timer_func():
+        try:
+            result["value"] = func()
+        except Exception as exc:  # noqa: BLE001 - 将 Blender 异常传回 HTTP 客户端
+            result["error"] = f"{type(exc).__name__}: {exc}"
+        finally:
+            event.set()
+        return None
+
+    bpy.app.timers.register(timer_func)
+    if not event.wait(timeout=timeout):
+        raise TimeoutError("Blender 主线程执行超时")
+    if "error" in result:
+        raise RuntimeError(result["error"])
+    return result.get("value")
+
+
+def _execute_payload(data: Any) -> tuple[int, dict]:
+    if not isinstance(data, dict):
+        return 400, {"status": "error", "message": "请求体必须是 JSON 对象"}
+    code = data.get("code", "")
+    params = data.get("params", {})
+    if not isinstance(code, str) or not code.strip():
+        return 400, {"status": "error", "message": "未提供要执行的代码"}
+    if not isinstance(params, dict):
+        return 400, {"status": "error", "message": "params 必须是 JSON 对象"}
+
+    def execute() -> Any:
+        local_vars = {
+            "bpy": bpy,
+            "mathutils": __import__("mathutils"),
+            "os": __import__("os"),
+            "sys": __import__("sys"),
+            "json": __import__("json"),
+            **params,
+        }
+        exec(code, {"__builtins__": __builtins__}, local_vars)
+        return local_vars.get("result", {"status": "success", "message": "代码执行完成"})
+
+    try:
+        result = _run_in_main_thread(execute)
+    except TimeoutError as exc:
+        return 504, {"status": "error", "message": str(exc)}
+    except Exception as exc:  # noqa: BLE001 - HTTP API 必须稳定返回 JSON
+        return 500, {"status": "error", "message": str(exc)}
+    return 200, result if isinstance(result, dict) else {"status": "success", "result": result}
+
+
+def _root_payload() -> dict:
+    return {"message": "Blender HTTP Server is running", "version": "1.0.0", "available_endpoints": ["/exec"]}
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server_version = "BlenderHTTPServer/1.0"
+
+    def log_message(self, fmt: str, *args) -> None:
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def _send_json(self, status: int, payload: dict) -> None:
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        if self.path in ("/", "/health"):
+            self._send_json(200, _root_payload())
+        else:
+            self._send_json(404, {"status": "error", "message": "not found"})
+
+    def do_POST(self) -> None:
+        if self.path != "/exec":
+            self._send_json(404, {"status": "error", "message": "not found"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            data = json.loads(self.rfile.read(max(0, length)).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(400, {"status": "error", "message": "无效的 JSON 请求体"})
+            return
+        status, payload = _execute_payload(data)
+        self._send_json(status, payload)
+
+
+def _fastapi_app():
+    global app
+    if FastAPI is None or uvicorn is None:
+        return None
+    app = FastAPI(title="Blender API Server", version="1.0.0")
+
+    @app.get("/")
+    async def root():
+        return _root_payload()
+
+    @app.get("/health")
+    async def health():
+        return _root_payload()
+
+    @app.post("/exec")
+    async def exec_code(request: Request):
+        try:
+            data = await request.json()
+        except Exception:
+            return {"status": "error", "message": "无效的 JSON 请求体"}
+        _status, payload = _execute_payload(data)
+        return payload
+
+    return app
+
+
+def run_server() -> None:
+    global server_running, _server
+    app = _fastapi_app()
+    if app is not None:
+        try:
+            server_running = True
+            uvicorn.run(app, host=HOST, port=PORT, log_level="warning")
+        except Exception as exc:
+            print(f"FastAPI Server Error: {exc}")
+        finally:
+            server_running = False
+        return
+
+    http_server = ThreadingHTTPServer((HOST, PORT), _Handler)
+    with _server_lock:
+        _server = http_server
+    server_running = True
+    print(f"Blender 标准库 HTTP Server listening on http://{HOST}:{PORT}")
+    try:
+        http_server.serve_forever()
+    except Exception as exc:
+        if server_running:
+            print(f"Blender HTTP Server Error: {exc}")
+    finally:
+        server_running = False
+        http_server.server_close()
+        with _server_lock:
+            if _server is http_server:
+                _server = None
+
+
 class BLENDER_FASTAPI_PT_server_panel(Panel):
-    """FastAPI服务器控制面板"""
-    bl_label = "FastAPI Server"
+    bl_label = "Blender HTTP Server"
     bl_idname = "BLENDER_FASTAPI_PT_server_panel"
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = 'FastAPI Server'
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "FastAPI Server"
 
     def draw(self, context):
-        layout = self.layout
-        scene = context.scene
-        col = layout.column()
-        
-        if server_running:
-            col.label(text="Server Status: Running", icon='REC')
-        else:
-            col.label(text="Server Status: Stopped", icon='DOT')
-        
-        col.separator()
-        col.label(text="Server Info:")
-        col.label(text="Protocol: HTTP/JSON")
-        col.label(text="Port: 3000")
-        col.label(text="Auto-started on plugin registration")
-        col.label(text="Available Endpoints:")
-        col.label(text="  - POST /exec (代码执行接口)")
+        col = self.layout.column()
+        col.label(text=f"Server Status: {'Running' if server_running else 'Stopped'}")
+        col.label(text=f"HTTP/JSON: {HOST}:{PORT}")
+        col.label(text="POST /exec")
+
 
 def register():
-    """注册插件"""
-    bpy.utils.register_class(BLENDER_FASTAPI_PT_server_panel)
-    
-    # 注册后立即启动FastAPI服务器
     global server_thread
-    import threading
-    
-    # 创建并启动服务器线程
-    server_thread = threading.Thread(target=run_fastapi_server, daemon=True)
+    bpy.utils.register_class(BLENDER_FASTAPI_PT_server_panel)
+    server_thread = threading.Thread(target=run_server, daemon=True)
     server_thread.start()
-    print("FastAPI Server started automatically on plugin registration")
+    print("Blender HTTP Server started automatically on plugin registration")
+
 
 def unregister():
-    """注销插件"""
-    global server_thread, server_running
-    
-    # 停止服务器
+    global server_thread, server_running, _server
     server_running = False
+    with _server_lock:
+        server = _server
+    if server is not None:
+        server.shutdown()
+        server.server_close()
     if server_thread and server_thread.is_alive():
-        print("Stopping FastAPI Server...")
-        # 注意：uvicorn没有直接的停止方法，这里只是标记服务器应该停止
-    
+        server_thread.join(timeout=2)
     bpy.utils.unregister_class(BLENDER_FASTAPI_PT_server_panel)
+    server_thread = None
+
 
 if __name__ == "__main__":
     register()
