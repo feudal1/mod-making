@@ -8,7 +8,7 @@ from blender_api import _send_code_to_exec
 
 
 def import_pmx(filepath: str = ""):
-    """导入 PMX 文件并自动执行一次 CATS 模型修复。"""
+    """导入 PMX 文件（模型整体放大 100 倍：仅顶层对象乘 100，子级跟随；场景单位 0.01，视口远裁剪 3000 m，不自动执行 CATS 修复）。"""
     if not filepath:
         import tkinter as tk
         from tkinter import filedialog
@@ -40,41 +40,33 @@ if importer is None:
 else:
     try:
         operator_result = importer(filepath=filepath)
-        imported = [obj for obj in bpy.context.scene.objects if obj.name not in before]
+        imported = []
+        for _obj in bpy.context.scene.objects:
+            if _obj.name not in before:
+                imported.append(_obj)
         meshes = [obj for obj in imported if obj.type == 'MESH']
         armatures = [obj for obj in imported if obj.type == 'ARMATURE']
-        for obj in imported:
-            if obj.type in {{'MESH', 'ARMATURE'}}:
-                obj.scale = (100.0, 100.0, 100.0)
-        warnings = []
-        fix = getattr(getattr(bpy.ops, 'cats_armature', None), 'fix', None)
-        if not meshes or not armatures:
-            warnings.append('导入结果未同时发现网格和骨架，跳过 CATS 修复')
-        elif fix is None:
-            warnings.append('未找到 CATS cats_armature.fix，模型已导入但未修复')
-        else:
-            try:
-                scene = bpy.context.scene
-                target = armatures[-1]
-                if hasattr(scene, 'armature'):
-                    scene.armature = target.name
-                bpy.ops.object.mode_set(mode='OBJECT') if bpy.context.object and bpy.context.object.mode != 'OBJECT' else None
-                bpy.ops.object.select_all(action='DESELECT')
-                target.select_set(True)
-                bpy.context.view_layer.objects.active = target
-                fix_result = fix()
-                if 'FINISHED' not in fix_result:
-                    warnings.append('CATS 修复未完成: ' + str(list(fix_result)))
-            except Exception as fix_error:
-                warnings.append('CATS 修复失败: ' + str(fix_error))
+        new_names = {{obj.name for obj in imported}}
+        roots = [obj for obj in imported if obj.parent is None or obj.parent.name not in new_names]
+        for obj in roots:
+            obj.scale = tuple(s * 100.0 for s in obj.scale)
+        bpy.context.scene.unit_settings.scale_length = 0.01
+        clip_end_set = False
+        for area in bpy.context.screen.areas:
+            if area.type == 'VIEW_3D':
+                for space in area.spaces:
+                    if space.type == 'VIEW_3D':
+                        space.clip_end = 300000
+                        clip_end_set = True
         result = {{
-            'status': 'warning' if warnings else 'success',
-            'message': 'PMX 文件导入完成' + ('，但模型修复有警告' if warnings else '并已完成模型修复'),
+            'status': 'success',
+            'message': 'PMX 文件导入完成（模型整体放大 100 倍：仅顶层对象乘 100，子级跟随不叠乘；场景单位 0.01，视口远裁剪 3000 m，未执行 CATS 修复）',
             'operator_result': list(operator_result) if operator_result else [],
             'imported_count': len(imported),
             'mesh_count': len(meshes),
             'armature_count': len(armatures),
-            'warnings': warnings,
+            'scaled_roots': [obj.name for obj in roots],
+            'clip_end_3000m': clip_end_set,
             'filename': os.path.basename(filepath),
         }}
     except Exception as error:

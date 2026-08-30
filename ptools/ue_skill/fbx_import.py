@@ -30,10 +30,26 @@ def send_fbx_import_request(fbx_path: str = "", host="localhost", port=8070):
 import unreal
 import os
 
+# EditorAssetLibrary 由 Editor Scripting Utilities 插件提供，插件未启用时给出可操作的报错
+if not hasattr(unreal, "EditorAssetLibrary"):
+    raise RuntimeError(
+        "unreal 模块缺少 EditorAssetLibrary：请在 UE「编辑→插件」中启用 "
+        "Editor Scripting Utilities（EditorScriptingUtilities）并重启引擎"
+    )
+
 # 检查文件是否存在
 fbx_path = r"{fbx_path}"
 print(fbx_path)
 destination_path = "/Game/Characters/MainChar/W/Meshes"
+
+# 逐级创建目标文件夹，缺失的层级自动补齐（换工程/目录被删也能自愈）
+part = ""
+for seg in destination_path.strip("/").split("/"):
+    part += "/" + seg
+    if not unreal.EditorAssetLibrary.does_directory_exist(part):
+        if not unreal.EditorAssetLibrary.make_directory(part):
+            raise RuntimeError("创建文件夹失败: " + part + "，请检查磁盘权限或路径")
+print("目标文件夹就绪: " + destination_path)
 
 # 清空目标文件夹中的所有资产（需启用 Editor Scripting Utilities 插件）
 print(f"正在扫描文件夹: {{destination_path}}")

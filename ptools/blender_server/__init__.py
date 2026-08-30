@@ -46,8 +46,11 @@ server_thread = None
 server_running = False
 
 
-def _run_in_main_thread(func: Callable[[], Any], timeout: float = 30) -> Any:
-    """将函数调度到 Blender 主线程执行并等待结果。"""
+def _run_in_main_thread(func: Callable[[], Any], timeout: float = 300) -> Any:
+    """将函数调度到 Blender 主线程执行并等待结果。
+
+    timeout 需覆盖 PMX 导入、CATS 修复等重操作的耗时（可达数分钟）。
+    """
     event = threading.Event()
     result: Dict[str, Any] = {}
 
@@ -79,7 +82,10 @@ def _execute_payload(data: Any) -> tuple[int, dict]:
         return 400, {"status": "error", "message": "params 必须是 JSON 对象"}
 
     def execute() -> Any:
-        local_vars = {
+        # globals 与 locals 必须是同一个 dict：分开时顶层名字进 locals，
+        # 列表推导式/函数体按 globals 查找会报 NameError。
+        exec_env = {
+            "__builtins__": __builtins__,
             "bpy": bpy,
             "mathutils": __import__("mathutils"),
             "os": __import__("os"),
@@ -87,8 +93,8 @@ def _execute_payload(data: Any) -> tuple[int, dict]:
             "json": __import__("json"),
             **params,
         }
-        exec(code, {"__builtins__": __builtins__}, local_vars)
-        return local_vars.get("result", {"status": "success", "message": "代码执行完成"})
+        exec(code, exec_env)
+        return exec_env.get("result", {"status": "success", "message": "代码执行完成"})
 
     try:
         result = _run_in_main_thread(execute)
