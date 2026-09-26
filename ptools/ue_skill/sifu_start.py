@@ -24,9 +24,14 @@ def start_sifu():
     """
     # Sifu游戏路径 - 支持跨平台
     sifu_exe = "/mnt/g/Sifu/Sifu.exe"
-    
+
     if sys.platform == "win32":
-        sifu_exe = r"G:/Sifu/Sifu.exe"
+        import glob
+        for candidate in (r"G:\新建文件夹\Sifu\Sifu.exe",
+                          r"G:\Sifu\Sifu.exe"):
+            if os.path.exists(candidate):
+                sifu_exe = candidate
+                break
     
     if is_sifu_running():
         print("已经有 Sifu 游戏在运行，无需打开。")

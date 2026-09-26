@@ -149,6 +149,79 @@ def _resolve_path(
     return picked, None
 
 
+_UE4_CMD_CANDIDATES = (
+    Path(r"E:\ue\UE_4.26\Engine\Binaries\Win64\UE4Editor-Cmd.exe"),
+    Path(r"D:\UE_4.26\Engine\Binaries\Win64\UE4Editor-Cmd.exe"),
+)
+
+
+def _ue4_cmd_exe() -> Path | None:
+    for candidate in _UE4_CMD_CANDIDATES:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def cook_windows_no_editor(ue_project_dir: Path | str = ""):
+    """Cook 工程 WindowsNoEditor（覆盖 Saved/Cooked）。打包前必须先 Cook。"""
+    ue, err = _resolve_path(
+        "ue_project_dir",
+        "选择 UE 项目文件夹",
+        "未选择 UE 项目文件夹",
+        override=ue_project_dir,
+    )
+    if err:
+        return {"status": "error", "message": err}
+    cmd_exe = _ue4_cmd_exe()
+    if not cmd_exe:
+        return {"status": "error", "message": "找不到 UE4Editor-Cmd.exe"}
+    uprojects = list(Path(ue).glob("*.uproject"))
+    if not uprojects:
+        return {"status": "error", "message": f"工程目录没有 .uproject: {ue}"}
+    cmd = [
+        str(cmd_exe),
+        str(uprojects[0]),
+        "-run=Cook",
+        "-TargetPlatform=WindowsNoEditor",
+        "-unattended",
+        "-utf8output",
+        "-stdout",
+    ]
+    print("执行 Cook:", " ".join(cmd))
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    tail = (result.stdout or "")[-2000:]
+    if result.returncode != 0:
+        return {"status": "error", "message": f"Cook 失败 returncode={result.returncode}", "log": tail}
+    return {"status": "success", "uproject": str(uprojects[0]), "log": tail}
+
+
+def finish_sifu_mod(fbx_path: str = ""):
+    """FBX 导入 UE、绑定 T_slot BaseColor、Cook、打 PAK 到 ~mods。游戏占用 pak 时复制会失败。"""
+    if not fbx_path:
+        return {"status": "error", "message": "需要 fbx_path"}
+    from ptools.ue_skill.fbx_total import import_fbx_and_create_material_instances
+    from ptools.ue_skill.ue_api import send_python_code_request
+
+    imported = import_fbx_and_create_material_instances(fbx_path)
+    saved = send_python_code_request(
+        "import unreal\n"
+        "unreal.EditorAssetLibrary.save_directory('/Game/Characters', only_if_is_dirty=False, recursive=True)\n"
+        "unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)\n"
+        "result = 'saved'\n"
+    )
+    cooked = cook_windows_no_editor()
+    if cooked.get("status") != "success":
+        return {"status": "error", "stage": "cook", "import": imported, "save": saved, "cook": cooked}
+    packed = build_sifu_mod()
+    return {
+        "status": packed.get("status", "error"),
+        "import": imported,
+        "save": saved,
+        "cook": cooked,
+        "pak": packed,
+    }
+
+
 def build_sifu_mod(ue_project_dir: Path | str = "", sifu_dir: Path | str = ""):
     """
     执行 Sifu MOD 构建流程。

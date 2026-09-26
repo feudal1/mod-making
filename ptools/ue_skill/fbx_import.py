@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
-
+import os
 
 from .ue_api import send_python_code_request
 
@@ -25,72 +25,145 @@ def send_fbx_import_request(fbx_path: str = "", host="localhost", port=8070):
             return {"status": "error", "message": "未选择文件"}
 
     fbx_path = fbx_path.replace("\\", "/")
+    report_path = os.path.splitext(fbx_path)[0] + "_ue_import.txt"
 
-    code = f"""
+    code = r"""
 import unreal
 import os
 
-# EditorAssetLibrary 由 Editor Scripting Utilities 插件提供，插件未启用时给出可操作的报错
 if not hasattr(unreal, "EditorAssetLibrary"):
     raise RuntimeError(
         "unreal 模块缺少 EditorAssetLibrary：请在 UE「编辑→插件」中启用 "
         "Editor Scripting Utilities（EditorScriptingUtilities）并重启引擎"
     )
 
-# 检查文件是否存在
-fbx_path = r"{fbx_path}"
-print(fbx_path)
+fbx_path = __FBX_PATH__
+report_path = __REPORT_PATH__
 destination_path = "/Game/Characters/MainChar/W/Meshes"
+lines = []
 
-# 逐级创建目标文件夹，缺失的层级自动补齐（换工程/目录被删也能自愈）
 part = ""
 for seg in destination_path.strip("/").split("/"):
     part += "/" + seg
     if not unreal.EditorAssetLibrary.does_directory_exist(part):
         if not unreal.EditorAssetLibrary.make_directory(part):
-            raise RuntimeError("创建文件夹失败: " + part + "，请检查磁盘权限或路径")
-print("目标文件夹就绪: " + destination_path)
+            raise RuntimeError("创建文件夹失败: " + part)
+lines.append("目标文件夹就绪: " + destination_path)
 
-# 清空目标文件夹中的所有资产（需启用 Editor Scripting Utilities 插件）
-print(f"正在扫描文件夹: {{destination_path}}")
 asset_paths = unreal.EditorAssetLibrary.list_assets(
     destination_path, recursive=True, include_folder=False
 )
-print(f"在 {{destination_path}} 中找到 {{len(asset_paths)}} 个资产")
-
 deleted = []
 for path in asset_paths:
-    print(f"找到资产: {{path}}")
-    success = unreal.EditorAssetLibrary.delete_asset(path)
-    if success:
-        print(f"成功删除资产: {{path}}")
+    if unreal.EditorAssetLibrary.delete_asset(path):
         deleted.append(path)
-    else:
-        print(f"删除资产失败: {{path}} - 可能被引用或锁定")
-
-print(f"共删除 {{len(deleted)}} 个资产。")
+lines.append("共删除 %d 个旧资产" % len(deleted))
 
 if not os.path.exists(fbx_path):
     result = "文件路径无效: " + fbx_path
 else:
-    # 创建导入任务
     import_task = unreal.AssetImportTask()
-    import_task.set_editor_property('filename', fbx_path)
-    import_task.set_editor_property('destination_path', destination_path)
-    import_task.set_editor_property('save', True)
-    import_task.set_editor_property('automated', True)
-    import_task.set_editor_property('replace_existing', True)
-    
-    # 执行导入任务
-    asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
-    asset_tools.import_asset_tasks([import_task])
-    
-    # 获取文件名
-    filename = os.path.basename(fbx_path)
-    result = "成功导入文件: " + filename + " 到 " + destination_path
+    import_task.set_editor_property("filename", fbx_path)
+    import_task.set_editor_property("destination_path", destination_path)
+    import_task.set_editor_property("save", True)
+    import_task.set_editor_property("automated", True)
+    import_task.set_editor_property("replace_existing", True)
+
+    options = unreal.FbxImportUI()
+    options.set_editor_property("automated_import_should_detect_type", False)
+    options.set_editor_property("import_mesh", True)
+    options.set_editor_property("import_as_skeletal", True)
+    options.set_editor_property("import_animations", False)
+    options.set_editor_property("import_materials", False)
+    options.set_editor_property("import_textures", False)
+    options.set_editor_property("create_physics_asset", True)
+    options.set_editor_property("mesh_type_to_import", unreal.FBXImportType.FBXIT_SKELETAL_MESH)
+
+    skel = options.skeletal_mesh_import_data
+    for name, value in (
+        ("import_meshes_in_bone_hierarchy", True),
+        ("import_morph_targets", False),
+        ("preserve_smoothing_groups", True),
+        ("update_skeleton_reference_pose", False),
+        ("use_t0_as_ref_pose", False),
+        ("convert_scene", True),
+        ("import_uniform_scale", 1.0),
+    ):
+        try:
+            skel.set_editor_property(name, value)
+        except Exception as err:
+            lines.append("跳过骨骼导入项 %s: %s" % (name, err))
+    try:
+        skel.set_editor_property(
+            "normal_import_method",
+            unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS_AND_TANGENTS,
+        )
+    except Exception:
+        try:
+            skel.set_editor_property(
+                "normal_import_method",
+                unreal.FBXNormalImportMethod.FBXNIM_COMPUTE_NORMALS,
+            )
+        except Exception as err:
+            lines.append("法线导入项失败: %s" % err)
+
+    try:
+        options.texture_import_data.set_editor_property(
+            "material_search_location", unreal.MaterialSearchLocation.LOCAL
+        )
+    except Exception as err:
+        lines.append("贴图搜索项失败: %s" % err)
+
+    import_task.set_editor_property("options", options)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([import_task])
+
+    imported = []
+    try:
+        imported = list(import_task.get_editor_property("imported_object_paths") or [])
+    except Exception:
+        imported = []
+    lines.append("imported=%d" % len(imported))
+    for p in imported:
+        lines.append("  " + str(p))
+
+    mesh = unreal.EditorAssetLibrary.load_asset(destination_path + "/SK_W_MainChar_01")
+    if mesh is None and imported:
+        for p in imported:
+            obj = unreal.EditorAssetLibrary.load_asset(p)
+            if obj and obj.get_class().get_name() == "SkeletalMesh":
+                mesh = obj
+                break
+    if mesh is None:
+        lines.append("未找到 SkeletalMesh")
+    else:
+        slots = list(mesh.get_editor_property("materials"))
+        lines.append("mesh=%s slots=%d" % (mesh.get_name(), len(slots)))
+        for i, slot in enumerate(slots):
+            mat = None
+            name = str(i)
+            try:
+                name = str(slot.get_editor_property("material_slot_name"))
+            except Exception:
+                pass
+            for prop in ("material_interface", "material"):
+                try:
+                    mat = slot.get_editor_property(prop)
+                    break
+                except Exception:
+                    continue
+            lines.append("  slot %s -> %s" % (name, mat.get_name() if mat else "NONE"))
+
+    result = "\n".join(lines)
+    try:
+        with open(report_path, "w", encoding="utf-8") as handle:
+            handle.write(result)
+        result = result + "\nreport=" + report_path
+    except Exception as err:
+        result = result + "\nreport_write_failed=" + str(err)
 
 result
 """
+    code = code.replace("__FBX_PATH__", repr(fbx_path)).replace("__REPORT_PATH__", repr(report_path))
     return send_python_code_request(code, port)
 
 

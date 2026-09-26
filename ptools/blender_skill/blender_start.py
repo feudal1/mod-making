@@ -13,6 +13,7 @@ import psutil
 
 
 _DEFAULT_BLENDER_EXES = (
+    Path(r"D:\blender\2.93\blender.exe"),
     Path(r"D:\blender\2.93\2.93\blender.exe"),
     Path(r"D:\blender2.9\blender.exe"),
     Path(r"C:\Program Files\Blender Foundation\Blender 2.93\blender.exe"),

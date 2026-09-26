@@ -108,38 +108,49 @@ def create_material_instances_from_textures():
     master_material_path = "/Game/Characters/_Shared/Materials/Master/M_CharaMaster_Cloth"
     sync_sample_content()
     ensure_asset_from_sample(master_material_path)
-    code = '''
+    code = r'''
 import unreal
- 
+
 master_material_path = "/Game/Characters/_Shared/Materials/Master/M_CharaMaster_Cloth"
 textures_folder = "/Game/Characters/MainChar/W/Textures"
 materials_folder = "/Game/Characters/MainChar/W/Materials"
-base_color_param_name = "BaseColor"
- 
-# 材质实例目录只增不删：保留原有材质球，下面创建时同名会自动跳过
-existing_assets = unreal.EditorAssetLibrary.list_assets(materials_folder, recursive=True, include_folder=False)
-print(f"材质实例目录已有 {len(existing_assets)} 个资产，保留不删除。")
- 
+
 master_material = unreal.EditorAssetLibrary.load_asset(master_material_path)
 if not master_material:
-    raise RuntimeError(f"无法加载主材质: {master_material_path}")
- 
-texture_paths = unreal.EditorAssetLibrary.list_assets(textures_folder, recursive=True, include_folder=False)
-texture_assets = []
-for path in texture_paths:
-    asset = unreal.EditorAssetLibrary.load_asset(path)
-    if asset and isinstance(asset, unreal.Texture):
-        texture_assets.append(asset)
-print(f"找到 {len(texture_assets)} 个纹理用于创建材质实例。")
- 
+    raise RuntimeError("无法加载主材质: " + master_material_path)
+
+def assign_basecolor(mi, texture):
+    # 4.26 的 set_material_instance_texture_parameter_value 会返回 False 且不写值
+    try:
+        unreal.MaterialEditingLibrary.set_material_instance_parent(mi, master_material)
+    except Exception:
+        mi.set_editor_property("parent", master_material)
+    info = unreal.MaterialParameterInfo()
+    info.set_editor_property("name", "BaseColor")
+    try:
+        info.set_editor_property("association", unreal.MaterialParameterAssociation.GLOBAL_PARAMETER)
+    except Exception:
+        pass
+    tpv = unreal.TextureParameterValue()
+    tpv.set_editor_property("parameter_info", info)
+    tpv.set_editor_property("parameter_value", texture)
+    mi.set_editor_property("texture_parameter_values", [tpv])
+
 asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
-for texture in texture_assets:
-    instance_name = texture.get_name()
-    instance_path = f"{materials_folder}/{instance_name}"
-    if unreal.EditorAssetLibrary.does_asset_exist(instance_path):
-        unreal.log(f"已存在材质实例，跳过：{instance_path}")
+created = 0
+updated = 0
+for path in unreal.EditorAssetLibrary.list_assets(textures_folder, recursive=True, include_folder=False):
+    texture = unreal.EditorAssetLibrary.load_asset(path)
+    if not texture or not isinstance(texture, unreal.Texture):
         continue
- 
+    instance_name = texture.get_name()
+    instance_path = materials_folder + "/" + instance_name
+    if unreal.EditorAssetLibrary.does_asset_exist(instance_path):
+        mi = unreal.EditorAssetLibrary.load_asset(instance_path)
+        assign_basecolor(mi, texture)
+        unreal.EditorAssetLibrary.save_asset(instance_path, only_if_is_dirty=False)
+        updated += 1
+        continue
     mi = asset_tools.create_asset(
         asset_name=instance_name,
         package_path=materials_folder,
@@ -147,23 +158,131 @@ for texture in texture_assets:
         factory=unreal.MaterialInstanceConstantFactoryNew()
     )
     if not mi:
-        unreal.log_error(f"创建失败：{instance_path}")
         continue
- 
-    mi.set_editor_property("parent", master_material)
- 
-    # 设置纹理参数，需使用 FMaterialParameterInfo
-    parameter_info = unreal.MaterialParameterInfo()
-    parameter_info.name = base_color_param_name
- 
-    # 用MaterialEditingLibrary接口设置参数更安全
-    unreal.MaterialEditingLibrary.set_material_instance_texture_parameter_value(mi, parameter_info.name, texture) 
+    assign_basecolor(mi, texture)
     unreal.EditorAssetLibrary.save_asset(instance_path)
-    unreal.log(f"已创建材质实例: {instance_path}，BaseColor设置为纹理: {texture.get_path_name()}")
- 
-unreal.log(f"共创建 {len(texture_assets)} 个材质实例，路径: {materials_folder}")
+    created += 1
+result = "created=%d updated=%d" % (created, updated)
 '''
     return send_python_code_request(code)
+
+
+def import_pngs_and_bind_slots(tex_dir: str):
+    """Import T_slot_XX.png into Textures, make MIs with BaseColor, bind mesh slots by name."""
+    tex_dir = (tex_dir or "").replace("\\", "/")
+    master_material_path = "/Game/Characters/_Shared/Materials/Master/M_CharaMaster_Cloth"
+    sync_sample_content()
+    ensure_asset_from_sample(master_material_path)
+    code = r'''
+import unreal, os, glob
+
+tex_dir = __TEX_DIR__
+report = os.path.join(tex_dir, "ue_bind.txt") if tex_dir else r"E:/mod_make/typhoea_sifu/ue_bind.txt"
+lines = []
+tex_folder = "/Game/Characters/MainChar/W/Textures"
+mat_folder = "/Game/Characters/MainChar/W/Materials"
+mesh_path = "/Game/Characters/MainChar/W/Meshes/SK_W_MainChar_01"
+master = unreal.EditorAssetLibrary.load_asset("/Game/Characters/_Shared/Materials/Master/M_CharaMaster_Cloth")
+if not master:
+    raise RuntimeError("missing master material")
+
+def assign_basecolor(mi, texture):
+    try:
+        unreal.MaterialEditingLibrary.set_material_instance_parent(mi, master)
+    except Exception:
+        mi.set_editor_property("parent", master)
+    info = unreal.MaterialParameterInfo()
+    info.set_editor_property("name", "BaseColor")
+    try:
+        info.set_editor_property("association", unreal.MaterialParameterAssociation.GLOBAL_PARAMETER)
+    except Exception:
+        pass
+    tpv = unreal.TextureParameterValue()
+    tpv.set_editor_property("parameter_info", info)
+    tpv.set_editor_property("parameter_value", texture)
+    mi.set_editor_property("texture_parameter_values", [tpv])
+
+asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
+pngs = sorted(glob.glob(os.path.join(tex_dir, "*.png"))) if tex_dir else []
+lines.append("pngs=%d dir=%s" % (len(pngs), tex_dir))
+for png in pngs:
+    name = os.path.splitext(os.path.basename(png))[0]
+    task = unreal.AssetImportTask()
+    task.set_editor_property("filename", png.replace("\\", "/"))
+    task.set_editor_property("destination_path", tex_folder)
+    task.set_editor_property("destination_name", name)
+    task.set_editor_property("replace_existing", True)
+    task.set_editor_property("automated", True)
+    task.set_editor_property("save", True)
+    asset_tools.import_asset_tasks([task])
+    tex = unreal.EditorAssetLibrary.load_asset(tex_folder + "/" + name)
+    if not tex:
+        lines.append("FAIL import " + name)
+        continue
+    try:
+        tex.set_editor_property("srgb", True)
+    except Exception:
+        pass
+    inst_path = mat_folder + "/" + name
+    if unreal.EditorAssetLibrary.does_asset_exist(inst_path):
+        mi = unreal.EditorAssetLibrary.load_asset(inst_path)
+    else:
+        mi = asset_tools.create_asset(
+            asset_name=name,
+            package_path=mat_folder,
+            asset_class=unreal.MaterialInstanceConstant,
+            factory=unreal.MaterialInstanceConstantFactoryNew(),
+        )
+    assign_basecolor(mi, tex)
+    unreal.EditorAssetLibrary.save_asset(inst_path, only_if_is_dirty=False)
+    got = unreal.MaterialEditingLibrary.get_material_instance_texture_parameter_value(mi, "BaseColor")
+    lines.append("MI %s BaseColor=%s" % (name, got.get_name() if got else "NONE"))
+
+def load_mi(name):
+    for cand in (mat_folder + "/" + name, mat_folder + "/" + name + "_ncl1_1"):
+        if unreal.EditorAssetLibrary.does_asset_exist(cand):
+            return unreal.EditorAssetLibrary.load_asset(cand)
+    return None
+
+mesh = unreal.EditorAssetLibrary.load_asset(mesh_path)
+slots = list(mesh.get_editor_property("materials"))
+lines.append("before_slots=%d" % len(slots))
+new_slots = []
+bound = 0
+for slot in slots:
+    slot_name = str(slot.get_editor_property("material_slot_name"))
+    mi = load_mi(slot_name)
+    sm = unreal.SkeletalMaterial()
+    sm.set_editor_property("material_slot_name", slot.get_editor_property("material_slot_name"))
+    if mi is not None:
+        sm.set_editor_property("material_interface", mi)
+        bound += 1
+        lines.append("bind %s -> %s" % (slot_name, mi.get_name()))
+    else:
+        try:
+            sm.set_editor_property("material_interface", slot.get_editor_property("material_interface"))
+        except Exception:
+            pass
+        lines.append("skip %s" % slot_name)
+    new_slots.append(sm)
+mesh.set_editor_property("materials", new_slots)
+back = list(mesh.get_editor_property("materials"))
+lines.append("after_slots=%d bound=%d" % (len(back), bound))
+if len(back) == len(new_slots):
+    unreal.EditorAssetLibrary.save_asset(mesh_path, only_if_is_dirty=False)
+    lines.append("saved")
+else:
+    lines.append("REFUSE SAVE")
+text = "\n".join(lines)
+try:
+    open(report, "w", encoding="utf-8").write(text)
+except Exception:
+    pass
+result = text
+'''
+    code = code.replace("__TEX_DIR__", repr(tex_dir))
+    return send_python_code_request(code)
+
 
 
 def replace_mesh_materials_with_new_instances():
@@ -315,18 +434,10 @@ def slot_set_material(slot, mat):
     return False
 
 def slot_copy(slot):
-    # 必须用与原数组无关的副本回写，否则属性数组自赋值会损坏材质槽数组
-    try:
-        c = slot.copy()
-        if c is not None:
-            return c
-    except Exception:
-        pass
-    ctor = getattr(unreal, slot.__class__.__name__, None)
-    if ctor is None:
-        return None
+    # UE 4.26: slot.copy()/数组自赋值会把骨骼网格材质槽写丢, 必须新建 SkeletalMaterial
+    ctor = getattr(unreal, slot.__class__.__name__, unreal.SkeletalMaterial)
     c = ctor()
-    for prop in ("material_slot_name", "material_interface", "material", "uv_channel_data"):
+    for prop in ("material_slot_name", "imported_material_slot_name", "material_interface", "material", "uv_channel_data"):
         try:
             c.set_editor_property(prop, slot.get_editor_property(prop))
         except Exception:

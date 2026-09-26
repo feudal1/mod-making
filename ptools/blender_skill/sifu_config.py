@@ -1,0 +1,7 @@
+"""Default source paths and exported object names for Sifu migration."""
+PMX_PATH = r"D:\blenderdata\【明日方舟：终末地】提弗洛斯_by_茶叶味香皂_c516269d2bf99b69e002c9f99cbcbc91\提弗洛斯.pmx"
+PSK_PATH = r"G:\相关工程文件\相关工程文件\SK_W_MainChar_01.psk"
+EXPORT_DIR = r"E:\mod_make\typhoea_sifu"
+MESH_NAME = "SK_W_MainChar_01"
+ARM_NAME = "Armature"
+REF_MESH_NAME = "ref_source_mesh"

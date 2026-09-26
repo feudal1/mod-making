@@ -1,0 +1,125 @@
+# Sifu MOD 制作流程
+
+用户说「**做这个 mod**」并给出 PMX 目录时，按本文件从头跑到游戏包。不要只做到 FBX。
+
+**总览：** 找 PMX → Blender 迁到 Sifu PSK → 去掉 MMD 叠加层 → 看预览 → UE 导入绑定 → Cook → PAK 到 `~mods`。
+
+默认输出根目录 `E:\mod_make\typhoea_sifu\run_<时间戳>\`。游戏包固定覆盖 `G:\Sifu\Sifu\Content\Paks\~mods\pakchunk99-XXX-P.pak`（同一槽，后做的角色换掉前一个）。
+
+## 用户说「做这个 mod」时的步骤
+
+1. **探活**  
+   Blender `http://localhost:3000/exec`（CATS、`io_scene_psk_psa`）。UE 4.26 编辑器 Python 口 `localhost:8070`。PSK 默认 `sifu_config.py` 的 `PSK_PATH`。
+2. **找 PMX**  
+   在用户给的文件夹里取 `.pmx`（子目录也搜）。有多份时用主模型，不要用配件/物理单独文件。
+3. **Blender 四阶段**（`my_python` 目录）：
+
+   ```powershell
+   python -m ptools.blender_skill.sifu_migrate --pmx "完整\路径\模型.pmx" --psk "G:\相关工程文件\相关工程文件\SK_W_MainChar_01.psk"
+   ```
+
+   可选 `--workflow-num N` 写入 `E:\my_data\ai_workflow_runs\calls.jsonl`。新目录里已有 `before_rerun.blend` 会停，换新输出目录。
+4. **看图**  
+   `preview_front.png`、`proof_raise.png`、`run_report.json`、`material_name_map.json`。头发不能跟手臂走；槽名应是衣服/皮肤/头发/虹膜底色。`stage3` 的 `material_overlay.dropped` 是已删的 spa/toon/emo 层。
+5. **UE 收尾**（编辑器要开着，8070 通）：
+
+   ```powershell
+   python -m ptools.main ue finish-sifu-mod --fbx-path "E:\mod_make\typhoea_sifu\run_...\SK_W_MainChar_01.fbx"
+   ```
+
+   等价拆开：`ue import-pipeline --fbx-path ...` → `ue cook` → `ue build-sifu-mod`。
+6. **进游戏**  
+   复制 PAK 时若 Permission denied，先关 Sifu 再拷。只换 `pakchunk99-XXX-P.pak`，不要另留一份同资源高号包叠加载。
+
+## 执行前检查
+
+- Blender 2.93 + 命令服务；外部 Python 能 `import requests`。
+- 模型要有 MMD「頭」「首」、左右肩臂；PSK 要有 `head`、`neck_01`、`neck_02`。映射不对就改规则，不能用包围盒最高点当头骨。
+- UE 工程、游戏路径在 `ue_skill/file_ops_paths.json`。
+- 导入 FBX 时 **不要** 让 UE 自带材质/贴图（中文槽名会并成 1 槽）。用 `tex_ascii/T_slot_XX.png` 手绑 `M_CharaMaster_Cloth` 的 BaseColor。
+
+## 文件分工
+
+| 文件 | 职责 |
+| --- | --- |
+| `sifu_migrate.py` | 备份、四阶段调度、报告落盘 |
+| `sifu_config.py` | 默认 PMX / PSK / 输出目录 / 对象名 |
+| `model_units.py` | MMD 顶层 ×100 一次，厘米 |
+| `sifu_pipeline.py` | 导入、权重、`rebuild_materials`、去叠加层、ASCII 导出 |
+| `sifu_pose.py` / `sifu_tail.py` | 姿态、头颈腿脸、尾巴 |
+| `ue_skill/fbx_total.py` | FBX 骨骼网格导入 + 绑槽 |
+| `ue_skill/file_ops.py` | Cook、`finish_sifu_mod`、打 PAK |
+
+## Blender 顺序与单位
+
+1. 备份当前场景到本次目录，再清场。
+2. 导入 PSK（厘米），烘 T-pose 参考网格。
+3. 导入 PMX，`convert_mmd_to_centimeters()`：只放大新导入顶层 ×100。场景 `scale_length=0.01`。
+4. MMD T-pose，记下肩肘腕、頭/首、腿、脸、尾巴 landmark，再删 MMD 骨架。无尾骨则跳过尾巴。
+5. `align_psk_height_to_mmd()`：比例 = MMD高度 / PSK高度，**只缩 PSK**。再手臂、頭/首头颈、腿子树平移（不缩放骨长）、脸（头骨锚点缩放+平移，**不旋转、不 warp 参考网格**）。
+6. 表面权重 + 语义修复；头发归头；有尾巴则建 `tail_01..` 并按弧长重绑。存 `aligned_T_pose.blend`，逆蒙皮回游戏静止姿。`rebuild_materials()` 后立刻 `strip_mmd_overlay_slots()`（眼白/遮罩/spa/sp/toon/emo/_hi/sinnk 等不透明后会盖住底色）。
+7. 头发/尾巴/骨盆手臂审计，渲染预览，`sanitize_export_names` 写成 `T_slot_XX`，导出 FBX（`path_mode=COPY`，贴图在 `tex_ascii`）。
+
+**×100 和身高匹配是两件事。** PSK 不参与 ×100；身高匹配不反向缩 MMD。
+
+## UE 要点
+
+- 导入：`import_materials/textures = False`，槽名才能保住。
+- 贴图参数必须直接写 `TextureParameterValue` 列表；UE 4.26 的 `set_material_instance_texture_parameter_value` 会返回 False。
+- 骨骼网格槽用 `SkeletalMaterial()` 新建，不要 `slot.copy()`（会截断槽数）。
+- `materials.clear()` 会把所有面 index 打成 0，改槽前先记下再回写。
+- `build_sifu_mod` **只打包已经 Cook 过的** `Saved/Cooked/WindowsNoEditor/.../Content/Characters`。没 Cook 就是旧资源。
+
+## 运行（仅 Blender）
+
+```powershell
+Set-Location E:/code/code/my_python
+python -m ptools.blender_skill.sifu_migrate --pmx "D:/models/model.pmx"
+```
+
+阶段报告：`stage1_import_psk.json` … `stage4_verify_export.json`、`run_report.json`。第 3 步失败不要在已改场景上重跑权重，换新目录完整重来。
+
+## 验收
+
+| 阶段 | 必须看到 |
+| --- | --- |
+| 单位 | 只放大一次 MMD 顶层 |
+| 身高 | 缩的是 PSK |
+| 头颈 | 對齊「頭／首」，不是角尖 |
+| 头发 | `hair_audit` 手臂位移 0，转头有位移 |
+| 预览 | 脸、衣服、头发颜色对；双臂水平 |
+| 材质 | `tex_ascii` 与槽数一致；无 spa/toon/emo 当 BaseColor |
+| UE | 每槽 MI `BaseColor=T_slot_XX` |
+| 游戏 | 新 PAK 时间戳已更新；关游戏才能覆盖 |
+
+## 常见问题
+
+| 现象 | 处理 |
+| --- | --- |
+| 模型差 100 倍 | 查 `model_units` 报告，后面不要再 ×100 |
+| 白眼 / 没虹膜 | 1) 叠加层眼白/遮罩没删；2) 脸皮在虹膜前面且不透明（给眼眶打洞或恢复脸贴图 alpha）；3) 虹膜 PNG 大面积透明，布料材质把透明当成白（把空像素填成虹膜色、alpha=1） |
+| 头发黑或错贴图 | `sp.png` / `*_hi` / spa 被当成 BaseColor，应删层，留下髪图集 |
+| UE 只有 1 个材质槽 | 中文名被 FBX 合并，必须 `T_slot_XX`；或 `materials.clear()` 没回写 index |
+| UE 白模 | BaseColor 没写上 |
+| Cook 成功但游戏还是旧模 | 没覆盖 `pakchunk99-XXX-P.pak`，或游戏占用文件 |
+| 尾巴乱 / 没有尾巴 | 无尾骨会 skip；有尾看 `tail.restored` |
+| 第 3 步中途失败 | 完整重跑，不要接着坏场景迁 |
+
+## 输出
+
+- `before_rerun.blend`、`aligned_T_pose.blend`、`final_rest.blend`
+- `preview_front.png`、`proof_raise.png`
+- `SK_W_MainChar_01.fbx`、`tex_ascii\`、`material_name_map.json`
+
+## 在 AI 会话中
+
+触发：「做这个 mod」+ 模型目录。先读本文件。页面种子流程 7（冲突则换空闲号）节点：`st-sifu-run` → `st-sifu-judge` → `st-sifu-ue`。同步到 ZCode 后按页面编号执行。`--workflow-num N` 记调用日志；AI 结论用 `st-sifu-judge`。
+
+## 单位与骨骼细则（实现约束）
+
+- 头颈：`fit_psk_head_to_mmd()` 用「頭」「首」世界坐标，脸部子骨随头，颈部衔接。缺骨报错。
+- 腿：`fit_psk_legs_to_mmd()` 纯子树平移對齊 足/ひざ/足首/つま先，**不缩放骨长**。
+- 脸：`fit_psk_face_to_mmd()` 头骨锚点统一缩放、双眼中心平移、目/顎吸附；禁止旋转；禁止 warp 参考网格（warp 会让下巴采到 spine 权重）。
+- 面部权重：`repair_face_weights()` 把头周围混入的 spine/teeth/tongue 并回 head。
+- 尾巴：`sifu_tail` 宿主骨 spine_01 → spine_02 → pelvis；根段向宿主过渡约 8 厘米。
+- `capture_tail_landmarks` 比较骨名，不要用 `is` 比 Blender 骨对象身份。

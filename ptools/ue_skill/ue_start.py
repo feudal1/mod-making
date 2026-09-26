@@ -25,9 +25,14 @@ def start_ue():
     """
     # UE4编辑器路径 - 支持跨平台
     ue4_exe = "/mnt/d/UE_4.26/Engine/Binaries/Win64/UE4Editor.exe"
-    
+
     if sys.platform == "win32":
-        ue4_exe = r"D:/UE_4.26/Engine/Binaries/Win64/UE4Editor.exe"
+        import glob
+        for candidate in (r"E:\ue\UE_4.26\Engine\Binaries\Win64\UE4Editor.exe",
+                          r"D:\UE_4.26\Engine\Binaries\Win64\UE4Editor.exe"):
+            if os.path.exists(candidate):
+                ue4_exe = candidate
+                break
     
     if is_ue_running():
         print("已经有 UE4 编辑器在运行，无需打开。")

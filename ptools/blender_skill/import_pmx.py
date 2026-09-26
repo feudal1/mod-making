@@ -30,7 +30,11 @@ def import_pmx(filepath: str = ""):
         return {"status": "error", "message": "只支持 .pmx 或 .pmd 文件"}
 
     path_literal = json.dumps(filepath, ensure_ascii=False)
-    code = f'''import bpy, os
+    helper_dir = os.path.dirname(os.path.abspath(__file__))
+    code = f'''import bpy, os, sys, importlib
+sys.path.insert(0, {helper_dir!r})
+import model_units
+importlib.reload(model_units)
 
 filepath = {path_literal}
 before = {{obj.name for obj in bpy.context.scene.objects}}
@@ -46,11 +50,7 @@ else:
                 imported.append(_obj)
         meshes = [obj for obj in imported if obj.type == 'MESH']
         armatures = [obj for obj in imported if obj.type == 'ARMATURE']
-        new_names = {{obj.name for obj in imported}}
-        roots = [obj for obj in imported if obj.parent is None or obj.parent.name not in new_names]
-        for obj in roots:
-            obj.scale = tuple(s * 100.0 for s in obj.scale)
-        bpy.context.scene.unit_settings.scale_length = 0.01
+        conversion = model_units.convert_mmd_to_centimeters(imported)
         clip_end_set = False
         for area in bpy.context.screen.areas:
             if area.type == 'VIEW_3D':
@@ -65,7 +65,8 @@ else:
             'imported_count': len(imported),
             'mesh_count': len(meshes),
             'armature_count': len(armatures),
-            'scaled_roots': [obj.name for obj in roots],
+            'scaled_roots': conversion['scaled_roots'],
+            'unit_conversion': conversion,
             'clip_end_3000m': clip_end_set,
             'filename': os.path.basename(filepath),
         }}

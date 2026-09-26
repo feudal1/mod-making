@@ -38,9 +38,23 @@ def send_python_code_request(code=None, port=8070):
         json_data = json.dumps(payload)
         sock.send(json_data.encode('utf-8'))
 
-        # 接收响应
-        response = sock.recv(4096).decode('utf-8')
-        log(f"服务器响应: {response}")
+        # 接收响应（导入可能很慢；服务端若不断开连接，首包后再短超时排空）
+        sock.settimeout(600)
+        first = sock.recv(65536)
+        chunks = [first]
+        sock.settimeout(0.8)
+        while True:
+            try:
+                piece = sock.recv(65536)
+            except socket.timeout:
+                break
+            if not piece:
+                break
+            chunks.append(piece)
+            if len(b"".join(chunks)) > 2_000_000:
+                break
+        response = b"".join(chunks).decode("utf-8", "replace")
+        log(f"服务器响应: {response[:2000]}")
 
         sock.close()
         return {"status": "success", "result": response}
