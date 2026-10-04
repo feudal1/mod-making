@@ -527,8 +527,13 @@ def verify_and_export(export_dir):
     return result
 
 
-def transfer_surface_weights(mesh, ref_mesh, arm, semantics):
-    """Transfer nearest-surface weights, then restore MMD semantic regions."""
+def transfer_surface_weights(mesh, ref_mesh, arm, semantics, arm_map=None, prefix_rules=None):
+    """Transfer nearest-surface weights, then restore MMD semantic regions.
+
+    arm_map/prefix_rules stay None for the MMD flow (Japanese bone labels).
+    The PSKX flow passes an identity map so same-named game bones keep the
+    source's own skinning instead of the surface approximation.
+    """
     import bpy
     import numpy as np
     from mathutils import Vector
@@ -581,7 +586,12 @@ def transfer_surface_weights(mesh, ref_mesh, arm, semantics):
         ('cloth_L_cuff', 'lowerarm_twist_01_l'), ('cloth_R_cuff', 'lowerarm_twist_01_r'),
     ]
     arm_bone_set = set(b.name for b in arm.data.bones)
-    arm_map = {k: v for k, v in ARM_MAP.items() if v in arm_bone_set}
+    if arm_map is None:
+        arm_map = {k: v for k, v in ARM_MAP.items() if v in arm_bone_set}
+    else:
+        arm_map = {k: v for k, v in arm_map.items() if v in arm_bone_set}
+    if prefix_rules is None:
+        prefix_rules = ARM_PREFIX_RULES
     vg_labels = mesh.vertex_groups
     dom_label = [None] * len(mesh.data.vertices)
     labeled = 0
@@ -897,4 +907,427 @@ def sanitize_export_names(mesh, export_dir):
     with open(map_path, 'w', encoding='utf-8') as handle:
         json.dump(mapping, handle, ensure_ascii=False, indent=2)
     return {'count': len(mapping), 'map': map_path, 'names': [row['ascii'] for row in mapping]}
+
+
+# ============================ PSKX 源（顶替 PMX 生态位） ============================
+# 游戏 PSKX 已经是厘米单位、UE 骨名蒙皮，比 PMX 少了单位换算与日文骨名映射；
+# 材质贴图不内嵌，从 pskx 兄弟目录 Materials/*.mat 的 Diffuse 指到 Maps/*.png。
+
+def _pskx_base_material_name(name):
+    """剥掉 Blender 去重后缀（lian.001 -> lian）再查 .mat 文件。"""
+    import re
+    return re.sub(r'\.\d{3}$', '', name or '')
+
+
+def _pskx_load_source(pskx_path):
+    """导入 PSK/PSKX/GLTF 作为源模型，不动 stage1 已导入的目标骨架/网格。
+
+    glTF（FModel 导出）自带骨架与蒙皮，单位是米，由调用方统一 ×100。
+    """
+    import bpy
+    pref = bpy.context.preferences.addons
+    if 'io_scene_psk_psa' not in pref:
+        bpy.ops.preferences.addon_enable(module='io_scene_psk_psa')
+    err = ''
+    if pskx_path.lower().endswith(('.gltf', '.glb')):
+        bpy.ops.import_scene.gltf(filepath=pskx_path)
+    else:
+        try:
+            if hasattr(bpy.ops.import_scene, 'psk'):
+                bpy.ops.import_scene.psk(filepath=pskx_path)
+        except Exception as e:
+            err = repr(e)[:200]
+            from io_scene_psk_psa.psk.reader import read_psk
+            from io_scene_psk_psa.psk.importer import import_psk, PskImportOptions
+            opts = PskImportOptions()
+            opts.should_import_mesh = True
+            opts.should_import_skeleton = True
+            psk = read_psk(pskx_path)
+            import_psk(psk, bpy.context, opts)
+    arms = [o for o in bpy.context.scene.objects
+            if o.type == 'ARMATURE' and o.name != ARM_NAME]
+    meshes = [o for o in bpy.context.scene.objects
+              if o.type == 'MESH' and o.name != REF_MESH_NAME]
+    if not (arms and meshes):
+        raise RuntimeError('源模型导入结果缺骨架或网格: ' +
+                           str([(o.name, o.type) for o in bpy.context.scene.objects]))
+    return arms[0], meshes[0], err
+
+
+def _pskx_mat_map_dirs(pskx_path, tex_root=None):
+    """材质/贴图搜索根：psk 自身兄弟目录 + 可选的 tex_root（如 FModel 导出目录）。"""
+    import os
+    base = os.path.dirname(os.path.abspath(pskx_path))
+    roots = [base, os.path.dirname(base)]
+    if tex_root:
+        roots.append(os.path.abspath(tex_root))
+    mat_dirs = [os.path.join(r, 'Materials') for r in roots]
+    map_dirs = [os.path.join(r, 'Maps') for r in roots]
+    return mat_dirs, map_dirs
+
+
+def _pskx_bind_textures(mesh, pskx_path, tex_root=None):
+    """绑定源贴图：UModel 的 Materials/<材质>.mat（Diffuse=名）或 FModel 的 <材质>.json
+    （Textures.BaseColor 路径末段），贴图取兄弟 Maps/<名>.png。"""
+    import bpy, os, json
+    mat_dirs, map_dirs = _pskx_mat_map_dirs(pskx_path, tex_root)
+
+    def find_png(name):
+        for d in map_dirs:
+            p = os.path.join(d, name + '.png')
+            if os.path.isfile(p):
+                return p
+        return None
+
+    diffuse = {}
+    for d in mat_dirs:
+        if not os.path.isdir(d):
+            continue
+        for fn in os.listdir(d):
+            if fn.endswith('.mat'):
+                with open(os.path.join(d, fn), encoding='utf-8', errors='ignore') as handle:
+                    for line in handle:
+                        if line.startswith('Diffuse='):
+                            diffuse[fn[:-4]] = line.split('=', 1)[1].strip()
+                            break
+            elif fn.endswith('.json'):
+                try:
+                    with open(os.path.join(d, fn), encoding='utf-8') as handle:
+                        data = json.load(handle)
+                except Exception:
+                    continue
+                textures = data.get('Textures') or {}
+                ref = textures.get('BaseColor') or textures.get('PM_Diffuse') or ''
+                if ref:
+                    diffuse[fn[:-5]] = ref.split('/')[-1].split('.')[0]
+
+    bound, missing = [], []
+    images = {}
+    for slot in mesh.material_slots:
+        material = slot.material
+        if not material:
+            continue
+        base_name = _pskx_base_material_name(material.name)
+        tex_name = diffuse.get(base_name)
+        png = find_png(tex_name) if tex_name else None
+        if not png:
+            missing.append(base_name)
+            continue
+        image = images.get(png)
+        if image is None:
+            image = bpy.data.images.load(png)
+            images[png] = image
+        material.use_nodes = True
+        node_tree = material.node_tree
+        node_tree.nodes.clear()
+        output = node_tree.nodes.new('ShaderNodeOutputMaterial')
+        bsdf = node_tree.nodes.new('ShaderNodeBsdfPrincipled')
+        bsdf.inputs['Roughness'].default_value = 0.85
+        texture = node_tree.nodes.new('ShaderNodeTexImage')
+        texture.image = image
+        texture.interpolation = 'Cubic'
+        node_tree.links.new(texture.outputs['Color'], bsdf.inputs['Base Color'])
+        node_tree.links.new(bsdf.outputs['BSDF'], output.inputs['Surface'])
+        bound.append({'slot': base_name, 'texture': tex_name})
+    return {'bound': bound, 'missing': sorted(set(missing)),
+            'slots': len(mesh.material_slots)}
+
+
+def _pskx_make_two_sided(mesh, pskx_path, tex_root=None):
+    """FModel 材质 JSON 标 TwoSided 的槽（如 touming 透明纱），复制面并翻转法线。
+
+    游戏布料主材质是单面的，不补背面的话这些单面几何换个角度就是破面。
+    """
+    import os, json, bmesh
+    mat_dirs, _map_dirs = _pskx_mat_map_dirs(pskx_path, tex_root)
+    flags = set()
+    for md in mat_dirs:
+        if not os.path.isdir(md):
+            continue
+        for fn in os.listdir(md):
+            if not fn.endswith('.json'):
+                continue
+            try:
+                with open(os.path.join(md, fn), encoding='utf-8') as handle:
+                    data = json.load(handle)
+            except Exception:
+                continue
+            props = ((data.get('Parameters') or {}).get('Properties') or {}).get('BasePropertyOverrides') or {}
+            if props.get('TwoSided'):
+                flags.add(fn[:-5])
+    if not flags:
+        return {'doubled_slots': []}
+    slots = {i for i, s in enumerate(mesh.material_slots)
+             if s.material and _pskx_base_material_name(s.material.name) in flags}
+    if not slots:
+        return {'doubled_slots': [], 'flags': sorted(flags), 'reason': 'no matching slot'}
+    bm = bmesh.new()
+    bm.from_mesh(mesh.data)
+    bm.faces.ensure_lookup_table()
+    targets = [f for f in bm.faces if f.material_index in slots]
+    if not targets:
+        bm.free()
+        return {'doubled_slots': [], 'reason': 'no faces'}
+    duplicated = bmesh.ops.duplicate(bm, geom=targets)
+    new_faces = [g for g in duplicated['geom'] if isinstance(g, bmesh.types.BMFace)]
+    bmesh.ops.reverse_faces(bm, faces=new_faces)
+    bm.to_mesh(mesh.data)
+    bm.free()
+    mesh.data.update()
+    return {'doubled_slots': sorted(flags), 'original_faces': len(targets),
+            'added_backfaces': len(new_faces)}
+
+
+def capture_pskx_body_landmarks(src_arm):
+    """UE 骨名版的腿/脸 landmark（世界坐标，厘米）。"""
+    import bpy
+    from mathutils import Vector
+    mw = src_arm.matrix_world
+    names = {b.name for b in src_arm.data.bones}
+    legs = {}
+    for side in ('l', 'r'):
+        found = {}
+        for bone, key in (('thigh_' + side, 'thigh'), ('calf_' + side, 'knee'),
+                          ('foot_' + side, 'ankle'), ('ball_' + side, 'toe')):
+            if bone in names:
+                found[key] = list(mw @ src_arm.data.bones[bone].head_local)
+        if {'thigh', 'knee', 'ankle'} <= set(found):
+            legs[side] = found
+    face = {}
+    for bone, key in (('eye_l', 'eye_l'), ('eye_r', 'eye_r'), ('jaw', 'jaw')):
+        if bone in names:
+            face[key] = list(mw @ src_arm.data.bones[bone].head_local)
+    if len(face) < 2:
+        face = {}
+    return {'legs': legs, 'face': face}
+
+
+def capture_pskx_semantics(mesh):
+    """UE 骨名版的语义捕获：源顶点权重 + 头发区域标记（写 mmd_hair 层供 audit 用）。
+
+    游戏改模材质常见拼音名，头发材质按「包含 发/髪/hair 或以 fa 结尾」识别。
+    """
+    names = {g.index: g.name for g in mesh.vertex_groups}
+    weights = [[(names[g.group], g.weight) for g in v.groups if g.weight > 0]
+               for v in mesh.data.vertices]
+    hair_slots = set()
+    for index, slot in enumerate(mesh.material_slots):
+        material = slot.material
+        if not material:
+            continue
+        low = material.name.lower()
+        if ('发' in material.name or '髪' in material.name or 'hair' in low
+                or low.endswith('fa')):
+            hair_slots.add(index)
+    hair = {i for p in mesh.data.polygons if p.material_index in hair_slots for i in p.vertices}
+    hair.update(i for i, gs in enumerate(weights)
+                if any(n.startswith('hair_') for n, w in gs))
+    layer = mesh.data.vertex_layers_int.get('mmd_hair') or mesh.data.vertex_layers_int.new(name='mmd_hair')
+    for i in hair:
+        layer.data[i].value = 1
+    return weights, hair
+
+
+def prepare_pskx(pskx_path, tex_root=None):
+    """导入 PSKX/GLTF 源模型：绑贴图、T-pose 烘焙、量 landmark、删源骨架（权重留在顶点组）。
+
+    glTF 是米制（FModel 导出），导入后顶层 ×100 转厘米；PSK/PSKX 本身就是厘米。
+    """
+    import bpy, traceback
+    from mathutils import Vector
+    import sifu_pose
+    import importlib
+    importlib.reload(sifu_pose)
+
+    try:
+        if ARM_NAME not in bpy.data.objects:
+            raise RuntimeError('先运行 stage1 导入目标 PSK，再导入 PSKX 源')
+        import os
+        pskx_path = os.path.abspath(pskx_path)
+        before = {o.name for o in bpy.context.scene.objects}
+        arm, mesh, op_err = _pskx_load_source(pskx_path)
+        if pskx_path.lower().endswith(('.gltf', '.glb')):
+            imported = [o for o in bpy.context.scene.objects if o.name not in before]
+            # Blender 2.93 的 glTF 导入器已按场景单位(0.01=厘米)换算，不要再 ×100；
+            # 只把导入器留下的对象旋转/缩放烘进数据，姿态矩阵算术才干净
+            bpy.ops.object.select_all(action='DESELECT')
+            for o in sorted(imported, key=lambda x: x.type != 'ARMATURE'):
+                o.select_set(True)
+                bpy.context.view_layer.objects.active = o
+                bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+                o.select_set(False)
+            bpy.context.view_layer.update()
+        arm.name = 'pskx_src_arm'
+        arm.data.name = 'pskx_src_arm'
+        mesh.name = 'pskx_src_mesh'
+        mesh.data.name = 'pskx_src_mesh'
+        bpy.context.scene.unit_settings.scale_length = 0.01
+
+        tex_report = _pskx_bind_textures(mesh, pskx_path, tex_root)
+        two_sided = _pskx_make_two_sided(mesh, pskx_path, tex_root)
+
+        mesh.parent = arm
+        mesh.matrix_parent_inverse = arm.matrix_world.inverted()
+        am = next((m for m in mesh.modifiers if m.type == 'ARMATURE' and m.object == arm), None)
+        if am is None:
+            am = mesh.modifiers.new('Armature', 'ARMATURE')
+        am.object = arm
+        am.use_vertex_groups = True
+        am.use_bone_envelopes = False
+
+        import numpy as _np
+
+        def _snap():
+            bpy.context.view_layer.update()
+            dg = bpy.context.evaluated_depsgraph_get()
+            me = mesh.evaluated_get(dg)
+            arr = _np.empty(len(mesh.data.vertices) * 3)
+            me.data.vertices.foreach_get('co', arr)
+            return arr.reshape(-1, 3)
+
+        _before = _snap()
+        bpy.ops.object.mode_set(mode='OBJECT')
+        bpy.ops.object.select_all(action='DESELECT')
+        arm.select_set(True)
+        bpy.context.view_layer.objects.active = arm
+        bpy.ops.object.mode_set(mode='POSE')
+        src_pose = sifu_pose.raise_chain(
+            arm, [(s, ['upperarm_' + s, 'lowerarm_' + s, 'hand_' + s], sign)
+                  for s, sign in [('l', 1), ('r', -1)]])
+        _after = _snap()
+        src_mesh_disp = float(_np.abs(_after - _before).max())
+        if src_mesh_disp < 1:
+            raise RuntimeError('PSKX 源蒙皮没有跟随骨骼')
+        bpy.ops.object.mode_set(mode='OBJECT')
+        sifu_pose.bake_mesh(mesh)
+
+        required = {'upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r',
+                    'hand_l', 'hand_r', 'head', 'neck_01'}
+        missing = required - {b.name for b in arm.data.bones}
+        if missing:
+            raise RuntimeError('PSKX 源缺骨骼: ' + str(sorted(missing)))
+
+        def bw(name):
+            b = arm.data.bones.get(name)
+            return list(arm.matrix_world @ b.head_local) if b else None
+
+        head_landmarks = {'head': bw('head'), 'neck': bw('neck_01')}
+        body_landmarks = capture_pskx_body_landmarks(arm)
+        bones_n = len(arm.data.bones)
+
+        bb = [mesh.matrix_world @ Vector(c) for c in mesh.bound_box]
+        lo = [min(p[i] for p in bb) for i in range(3)]
+        hi = [max(p[i] for p in bb) for i in range(3)]
+
+        # landmark 与烘焙完成后删除源骨架，权重已在顶点组里
+        bpy.ops.object.select_all(action='DESELECT')
+        bpy.context.view_layer.objects.active = arm
+        bpy.data.objects.remove(arm, do_unlink=True)
+        bpy.data.orphans_purge(do_recursive=True)
+
+        result = {
+            'status': 'success',
+            'mesh': mesh.name,
+            'op_err': op_err,
+            'unit_conversion': {'status': 'skipped', 'reason': 'PSKX 源已是厘米单位'},
+            'pose_measurements': src_pose,
+            'src_mesh_disp': round(src_mesh_disp, 2),
+            'head_landmarks': head_landmarks,
+            'body_landmarks': body_landmarks,
+            'tail_landmarks': None,
+            'textures': tex_report,
+            'two_sided': two_sided,
+            'bones_before_delete': bones_n,
+            'verts': len(mesh.data.vertices),
+            'vgroups': len(mesh.vertex_groups),
+            'bbox_lo': lo,
+            'bbox_hi': hi,
+        }
+    except Exception:
+        import traceback as tb
+        result = {'status': 'error', 'traceback': tb.format_exc()}
+    return result
+
+
+def transfer_weights_pskx(pskx_info, export_dir):
+    """PSKX 源版权重迁移：目标骨架对齐源 landmark，表面搬运 + 同名骨保留源蒙皮。"""
+    import bpy, os, traceback
+    import sifu_pose, importlib
+    importlib.reload(sifu_pose)
+
+    try:
+        ref_mesh = bpy.data.objects[REF_MESH_NAME]
+        mesh = bpy.data.objects[pskx_info['mesh']]
+        arm = bpy.data.objects[ARM_NAME]
+
+        os.makedirs(export_dir, exist_ok=True)
+        alignment = sifu_pose.align_psk_height_to_mmd(arm, ref_mesh, mesh)
+        s = alignment['scale']
+        dx, dy, dz = alignment['offset']
+        bpy.ops.object.select_all(action='DESELECT')
+        mesh.select_set(True)
+        bpy.context.view_layer.objects.active = mesh
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+        targets = {side.lower(): values['points']
+                   for side, values in pskx_info['pose_measurements'].items()}
+        fit_report = sifu_pose.fit_psk_to_mmd(arm, ref_mesh, targets)
+        head_fit = sifu_pose.fit_psk_head_to_mmd(arm, ref_mesh, pskx_info['head_landmarks'])
+        body = pskx_info.get('body_landmarks') or {}
+        leg_fit = (sifu_pose.fit_psk_legs_to_mmd(arm, ref_mesh, body['legs'])
+                   if body.get('legs') else {'status': 'skipped', 'reason': 'no leg landmarks'})
+        face_fit = (sifu_pose.fit_psk_face_to_mmd(arm, ref_mesh, body['face'], mmd_mesh=mesh)
+                    if body.get('face') else {'status': 'skipped', 'reason': 'no face landmarks'})
+
+        semantics = capture_pskx_semantics(mesh)
+        # 源自带 UE 骨名蒙皮：目标里同名的骨直接保留源权重，
+        # 目标没有的骨（jiggle/垃圾骨/裙骨）落到表面搬运结果
+        target_bones = {b.name for b in arm.data.bones}
+        identity_map = {g.name: g.name for g in mesh.vertex_groups if g.name in target_bones}
+        weight_report = transfer_surface_weights(mesh, ref_mesh, arm, semantics,
+                                                 arm_map=identity_map, prefix_rules=[])
+        face_repair = sifu_pose.repair_face_weights(mesh, arm)
+
+        for image in bpy.data.images:
+            if image.has_data and image.source == 'FILE':
+                image.pack()
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(export_dir, 'aligned_T_pose.blend'))
+        inverse_error = sifu_pose.unpose_mesh(mesh, arm)
+
+        bpy.data.objects.remove(ref_mesh, do_unlink=True)
+        mesh.name = MESH_NAME
+        mesh.data.name = MESH_NAME
+        mesh.parent = arm
+        mesh.matrix_parent_inverse = arm.matrix_world.inverted()
+        am = mesh.modifiers.new('Armature', 'ARMATURE')
+        am.object = arm
+        am.use_vertex_groups = True
+        am.use_bone_envelopes = False
+
+        overlay = rebuild_materials(mesh)
+        bpy.data.orphans_purge(do_recursive=True)
+
+        result = {
+            'status': 'success',
+            'scale': round(s, 4),
+            'scaled_model': 'PSK(target)',
+            'height_alignment': alignment,
+            'offset': [round(dx, 2), round(dy, 2), round(dz, 2)],
+            'inverse_skin_error': inverse_error,
+            'psk_fit': fit_report,
+            'head_fit': head_fit,
+            'leg_fit': leg_fit,
+            'face_fit': face_fit,
+            'identity_mapped_bones': len(identity_map),
+            **weight_report,
+            'face_repair': face_repair,
+            'material_overlay': overlay,
+            'materials': [sl.material.name for sl in mesh.material_slots],
+            'material_slots_used': len({p.material_index for p in mesh.data.polygons}),
+            'objects': [o.name + ':' + o.type for o in bpy.context.scene.objects],
+        }
+    except Exception:
+        import traceback as tb
+        result = {'status': 'error', 'traceback': tb.format_exc()}
+    return result
 

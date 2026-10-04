@@ -1,6 +1,7 @@
 # Sifu MOD 制作流程
 
 用户说「**做这个 mod**」并给出 PMX 目录时，按本文件从头跑到游戏包。不要只做到 FBX。
+给 **PSKX**（游戏抽取网格，如别人 mod 里拆出的 SK_XXX_00.pskx）时走文末「PSKX 源流程」一节——pskx 顶替 PMX 的生态位，目标仍是主角 SK_W_MainChar_01。
 
 **总览：** 找 PMX → Blender 迁到 Sifu PSK → 去掉 MMD 叠加层 → 看预览 → UE 导入绑定 → Cook → PAK 到 `~mods`。
 
@@ -123,3 +124,39 @@ python -m ptools.blender_skill.sifu_migrate --pmx "D:/models/model.pmx"
 - 面部权重：`repair_face_weights()` 把头周围混入的 spine/teeth/tongue 并回 head。
 - 尾巴：`sifu_tail` 宿主骨 spine_01 → spine_02 → pelvis；根段向宿主过渡约 8 厘米。
 - `capture_tail_landmarks` 比较骨名，不要用 `is` 比 Blender 骨对象身份。
+
+## PSKX 源流程（pskx 顶替 PMX 生态位）
+
+源是游戏抽取网格（如别人 mod 里拆出的 SK_XXX_00）时，不用 CATS/单位换算/日文骨名那套，改走：
+
+```powershell
+Set-Location E:/code/code/my_python
+python -m ptools.blender_skill.pskx_migrate --pskx "源.gltf或.pskx" --psk "G:\相关工程文件\相关工程文件\SK_W_MainChar_01.psk" [--tex-root "FModel导出的角色目录"] --output "E:\mod_make\10.4\run_xxx"
+```
+
+- **优先用 FModel 的 glTF 导出当源**：UModel/旧 io_scene_psk_psa 的 PSKX 链路会丢面（同一 mesh 的 touming 段 PSK 版 76,965 面 vs glTF 版 84,537 面，少了 8,572 面，游戏里表现为破面）。glTF 由 Blender 自带 io_scene_gltf2 导入，**Blender 2.93 的导入器已按场景单位换算成厘米，不要再 ×100**，只需 `transform_apply(rotation+scale)` 烘干净对象变换。
+- glTF 不带贴图：`--tex-root` 指 FModel 导出角色目录（含 Materials/*.json + Maps/*.png），JSON 的 `Textures.BaseColor` 末段即贴图名；UModel 布局的 `Materials/<名>.mat`（`Diffuse=`）也兼容。
+- stage2 = `sifu_pipeline.prepare_pskx`：T-pose 烘焙、UE 骨名 landmark（head/neck_01/大腿/眼睛）、删源骨架留权重。
+- stage3 = `transfer_weights_pskx`：同 PMX 流程的对齐/拟合，但权重用「同名骨恒等映射」——同名骨直接保留源的游戏级蒙皮，目标没有的骨（jiggle、modder 垃圾骨如 you/zuo）落回表面搬运。
+- **TwoSided 补面**：FModel 材质 JSON 标 `TwoSided` 的槽（透明纱 touming）在游戏单面布料材质下会透视破面，管线自动复制面并翻法线。
+- 头发识别：拼音材质按「含 发/髪/hair 或以 fa 结尾」（baihoufa/baiqianfa）。
+- 无贴图/占位贴图槽：`touming`（无贴图）和 `jiadao→jindutiao`（100% 纯品红占位遮罩）不能删，用 `my_python/ptools/ue_skill/make_flat_tex.py <run目录>` 补平色 PNG（纱=米白、甲刀=浅粉；按 material_name_map.json 数据驱动找槽），FBX 不用重导。
+- 目标 PSK **必须用 G 盘原件** `G:\相关工程文件\相关工程文件\SK_W_MainChar_01.psk`（268 骨原版）。`E:\edge下载\SK_W_MainChar_01\SK_W_MainChar_01.pskx` 是从装过尾巴 mod 的游戏里抽的（278 骨、多 10 根 `C_Tail*_Sec`），当目标会把污染骨架打进 pak 替换 Base_skeleton，游戏动画索引错位 → 进关卡即崩（2026-10-04 踩坑）。
+- mod pak 的 `.sig` **必须拷当前游戏底包** `pakchunk0-WindowsNoEditor.sig`（file_ops.py 的既定机制）。拿旧 mod 留下的 sig（游戏更新过就过期）也会崩——同日踩坑，崩溃点表现为 `FPrecomputedVolumetricLightmap::AddToScene` 空指针，与角色无关的假象。
+- G 盘不在时：Blender 侧等盘回来再跑；UE 侧 `ue build-sifu-mod --sifu-dir` 指本地暂存 `~mods` 目录绕开弹窗，盘回来后再拷 pak + 当前底包 sig 进游戏。
+
+### 透明材质（2026-10-04，两版结论）
+
+**游戏侧唯一可行做法：材质实例必须挂游戏自带主材质**（shipping 版着色器库里没有新材质的 shader，自建 Material 图在 UE 预览正常、游戏读不到）。**隐藏面片物理代理（touming 等「透明」槽）的验证配方**——从原版 mod 的 `touming.uasset` 二进制里扫出的引用（用 python 正则扫 uasset 里的 `/Game/...` 字符串即可还原任何 MI 的挂载）：
+
+- 挂 **`/Game/Characters/_Shared/Materials/Master/Specifics/M_Chara_Childs_Hair`**（Masked+TwoSided+clip0.333），`Albedo=Solid_Black`，`AlphaMap` 用**纯黑灰度图**（仓库 `my_python/ptools/ue_skill/ue_assets/hide_mask/Alpha.png`，或 `make_flat_tex.py --hide <输出.png>` 现生成）→ 完全不可见。
+- **关键：Childs_Hair 的遮罩读贴图灰度/亮度**（白=不透明、黑=透明），**不是 alpha 通道**——挂 `HairCard_Straight` 只有一半透（亮度不均），挂 alpha=0 但 RGB 非黑的图也不透。做隐藏贴图就做全黑 RGB 的平色图。
+- 素材已入库（`sync_sample_content` 会自动镜像进 UE 工程）：`my_python/ptools/ue_skill/ue_assets/Content/Characters/_Shared/` 下 `Materials/Master/Specifics/M_Chara_Childs_Hair.uasset`、`Textures/Generic/Solid_Black.uasset`、`Textures/Hair/HairCard_Straight.uasset`。
+- 这三个资产的 uasset 已入仓库 `ue_assets/Content/Characters/_Shared/` 同路径（sync_sample_content 自动拷进工程；pak 仍不带 `_Shared`，游戏用自己的真身）。
+- **`M_CharaMaster_Cloth` 方案不可用**：其 Mask 输入不吃 BaseColor alpha，全黑 alpha=0 贴图挂上去在 UE 和游戏里都渲染成黑色（2026-10-04 实测）。工程 sample 拷贝显示 OPAQUE 也是 UModel 丢 blend 的假象。
+
+UE 4.26 Python 建材质图的坑（仅编辑器内预览用途）：
+- 连线 API 是 `MaterialEditingLibrary.connect_material_expressions(表达式, 输出名str, 表达式, 输名str)` 和 `connect_material_property(表达式, 输名str, MaterialProperty)`——**按名字连**；`expr.outputs`/`multiply.a` 等引脚属性是 protected 读不了。
+- 枚举名：`unreal.MaterialProperty.MP_BASE_COLOR`（不是 MP_BASECOLOR）、`unreal.BlendMode.BLEND_MASKED`（不是 BLEND_Masked）。
+- mod 自建材质必须放 `/Game/Characters/MainChar/W/Materials`——打包脚本会删 cooked `_Shared`，放那儿进不了 pak。
+- TwoSided 材质配「手工补背面的几何」会共面 z-fighting：几何已翻面补背的用 TwoSided=False 版，原生单面几何（如头发卡）用双面版。
