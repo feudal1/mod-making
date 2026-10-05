@@ -38,6 +38,9 @@
 4. **DataTransfer 坑**：`layers_vgroup_select_dst="NAME"` 只映射已存在组、不新建——迁移权重前必须先按目标骨骼在目标网格上建全顶点组，否则迁移是空操作。
 5. **导出器 headless 补丁**：`RE_Mesh_Editor/modules/mesh/blender_re_mesh.py` 的 NoWeightsOnMesh 检查已降级为警告（`[MT-PATCH]` 标记；其克隆对象 `new_from_object(evaluated)` 路径丢顶点组导致误报，实际权重都在）。
 6. 本机 tex 生成两个工具都产未压缩全 mip 链；原版 tex 是 streaming 分片（普通槽=低 mip 如 [1024,512]，streaming 槽=高 mip 如 [4096,2048,1024,512]，字节账精确对平）。`make_tex_surgery.py` 可按原版 mip 结构重组载荷。
+7. **REFramework 实测（v1.5.9.1 RE4.zip）**：注入成功（dinput8.dll 方式），Loose File Loader 勾选 Enable 后 `reframework_loose_files.txt` 只有 constructed 一行、**拦截数为零**——RE4R 的 IO 没走 REFramework 钩的路径，松散加载在 RE4R 上此路不通。REFramework 的价值在 `re2_framework_log.txt`（77k 行运行日志）和后续版 LooseFileLoader 兼容性。
+8. tex 头字段表（file_re_tex.py TexHeader）：0x08=w u16、0x0A=h u16、0x0C=depth、0x0E=imageCount、0x0F=imageMipHeaderSize(mip数×16)、0x10=format(RE4 实测=99，非标准 DXGI，两边一致)、0x1C=未知标志（原版 0x501/0x500，已复制仍不生效）。
+9. **下一步候选**：①让用户从 Nexus 下载任一个小型 RE4R 里昂 tex mod（有账号即可），diff 其 pak/tex 与我们的产物；②解析 mdf2（RE Mesh Editor 的 mdf 导入把数据存场景属性组，需读其源码取引用表）确认材质→贴图引用方式；③查 REFramework issue 区 RE4 LFL 兼容性/换 nightly 版。
 
 ## 产物位置
 
