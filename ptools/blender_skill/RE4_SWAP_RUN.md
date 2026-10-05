@@ -41,6 +41,7 @@
 7. **REFramework 实测（v1.5.9.1 RE4.zip）**：注入成功（dinput8.dll 方式），Loose File Loader 勾选 Enable 后 `reframework_loose_files.txt` 只有 constructed 一行、**拦截数为零**——RE4R 的 IO 没走 REFramework 钩的路径，松散加载在 RE4R 上此路不通。REFramework 的价值在 `re2_framework_log.txt`（77k 行运行日志）和后续版 LooseFileLoader 兼容性。
 8. tex 头字段表（file_re_tex.py TexHeader）：0x08=w u16、0x0A=h u16、0x0C=depth、0x0E=imageCount、0x0F=imageMipHeaderSize(mip数×16)、0x10=format(RE4 实测=99，非标准 DXGI，两边一致)、0x1C=未知标志（原版 0x501/0x500，已复制仍不生效）。
 9. **下一步候选**：①让用户从 Nexus 下载任一个小型 RE4R 里昂 tex mod（有账号即可），diff 其 pak/tex 与我们的产物；②解析 mdf2（RE Mesh Editor 的 mdf 导入把数据存场景属性组，需读其源码取引用表）确认材质→贴图引用方式；③查 REFramework issue 区 RE4 LFL 兼容性/换 nightly 版。
+10. **★决定性突破（对照样本 diff）**：用户提供的 `Leon RPD - 4K Textures` mod 揭示 RE4R 玩家资产真身路径 = `natives/STM/sectionroot/character/player/pl0000/pl0000/`（还有 x64 段变体）——**RE4_STM_Release.list 完全不覆盖 sectionroot 树（grep=0）**，之前所有 cha0/chc0 路径都是弯路。玩家 tex mod 名 = `pl0000_body_albm.tex`（albm 不是 albd！）；该 2024-08 mod 用 tex v34/x64 v10，但当前游戏 pak 里 33,763 张 tex 全是 v143221013 → 玩家资产就在 `game_extract\__Unknown\`（83GB 按哈希命名的堆）里：4,152 个 mesh 全是 v220822879（=RE4 实机版，区别于 _chainsaw 的 v221108797）、33,763 张 v143221013 tex。**下一步 = 用 RE Engine 公开哈希算法（CRC64 系，RE-Tool 等开源实现）把候选路径（pl0000_XX.mesh.220822879 等）算哈希对上 __Unknown 文件名反查真名**。mdf2 不内嵌贴图路径字符串（哈希引用）。Fluffy 的 RE4R mod = 松散 natives 结构 + modinfo.ini（NameAsBundle）。
 
 ## 产物位置
 
