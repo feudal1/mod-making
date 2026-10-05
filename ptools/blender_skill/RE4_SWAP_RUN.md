@@ -30,6 +30,15 @@
 - 面部无表情动画；裙摆无物理（绑腿部骨骼）
 - 若游戏内贴图/材质异常，需解析 `chc000_00_00_00.mdf2.32` 确认 Body_Mat 实际采样器
 
+## 攻坚补记（2026-10-05 深夜，未通关）
+
+1. **里昂是 `cha0/cha000` 不是 `chc0`**（chc0=触手怪；依据：RE Mesh Editor 作者源码测试注释 + face/eye 贴图）。部件：`cha000_00`=身体衣裤基底（无头，49 子网格）、`10`=头脸、`20`=长发、`11/12/21/50`=手脚件、`cha003`=夹克（ jacket 贴图）。
+2. **RE4R 只认 `re_chunk_000.pak.patch_00N.pak` 补丁链**：任意命名 pak 和松散 natives 都不加载。把 mod 包命名为 `patch_007.pak` 后 mesh 覆盖立即生效（隐形件测试通过：无头/短发）。
+3. **自制身体 mesh + 自制 tex 始终被引擎整体回退**（官方贴图+官方身体），已排除：顶点超限（拆 49 子网格）、材质重名（复用原版材质序列）、组号重编（1:1 原版子网格名）、tex 未压缩/尺寸/mip 结构（字节级复刻原版 2mip/4mip streaming 配对）、路径大小写。mesh 文件回读验证完全有效。**下一步**：下载 Fluffy Mod Manager 装一个已知可用的 RE4R mod，diff 其安装产物（pak 格式/文件布局）找差异；或解析 mdf2 精确材质绑定。
+4. **DataTransfer 坑**：`layers_vgroup_select_dst="NAME"` 只映射已存在组、不新建——迁移权重前必须先按目标骨骼在目标网格上建全顶点组，否则迁移是空操作。
+5. **导出器 headless 补丁**：`RE_Mesh_Editor/modules/mesh/blender_re_mesh.py` 的 NoWeightsOnMesh 检查已降级为警告（`[MT-PATCH]` 标记；其克隆对象 `new_from_object(evaluated)` 路径丢顶点组导致误报，实际权重都在）。
+6. 本机 tex 生成两个工具都产未压缩全 mip 链；原版 tex 是 streaming 分片（普通槽=低 mip 如 [1024,512]，streaming 槽=高 mip 如 [4096,2048,1024,512]，字节账精确对平）。`make_tex_surgery.py` 可按原版 mip 结构重组载荷。
+
 ## 产物位置
 
 - mod 包：`C:\modemake\odette_re4\run_20261005_2030\zzz_odette_leon.pak`
