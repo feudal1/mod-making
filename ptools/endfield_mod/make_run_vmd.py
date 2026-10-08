@@ -192,7 +192,9 @@ BONE_ALIASES: dict[str, list[str]] = {
     "首": ["首"],
     "頭": ["頭"],
     "肩L": ["肩L", "左肩"],
+    "肩CL": ["肩CL", "左肩C"],
     "肩R": ["肩R", "右肩"],
+    "肩CR": ["肩CR", "右肩C"],
     "腕L": ["腕L", "左腕"],
     "腕R": ["腕R", "右腕"],
     "肘L": ["肘L", "左肘", "左ひじ"],
@@ -392,6 +394,14 @@ def build_joints(pmx: PmxBones) -> dict[str, Joint]:
         )
         if j:
             joints[f"shoulder{side}"] = j
+        # 肩C（腕的父级）再来一层内收，把整条手臂压向身侧
+        if pmx.canonical(f"肩C{side}") is not None:
+            jc = pick_axis(
+                fk, pmx, f"肩C{side}", f"手首{side}",
+                lambda d, iw=inward: dot(d, iw) - 0.15 * dot(d, up),
+            )
+            if jc:
+                joints[f"shoulderC{side}"] = jc
 
     # 尾巴：找 tail_XX_jnt 链，探测让尾巴尖侧摆的轴
     tail = None
@@ -471,9 +481,9 @@ def generate(pmx: PmxBones, joints: dict[str, Joint], tail=None, cycles: int = 3
     half = T // 2
     frames: list[tuple[str, int, tuple, tuple]] = []
 
-    thigh_amp, knee_stance, knee_max = 36.0, 6.0, 48.0
-    arm_amp, elbow_bend = 34.0, 55.0
-    shoulder_pull, tail_amp = 12.0, 16.0
+    thigh_amp, knee_stance, knee_max = 44.0, 6.0, 48.0
+    arm_amp, elbow_bend = 34.0, 40.0
+    shoulder_pull, shoulder_c_pull, tail_amp = 15.0, 15.0, 16.0
     spine_lean, neck_nod = 9.0, 5.0
     bob_amp, bob_bias = 0.55, -0.35
 
@@ -506,6 +516,10 @@ def generate(pmx: PmxBones, joints: dict[str, Joint], tail=None, cycles: int = 3
             rots.update(joints["shoulderL"].rot(shoulder_pull))
         if "shoulderR" in joints:
             rots.update(joints["shoulderR"].rot(shoulder_pull))
+        if "shoulderCL" in joints:
+            rots.update(joints["shoulderCL"].rot(shoulder_c_pull))
+        if "shoulderCR" in joints:
+            rots.update(joints["shoulderCR"].rot(shoulder_c_pull))
         return rots
 
     def center_y(p: int) -> float:
