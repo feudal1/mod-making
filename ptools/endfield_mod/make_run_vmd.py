@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import re
 import struct
 import sys
 from pathlib import Path
@@ -190,6 +191,8 @@ BONE_ALIASES: dict[str, list[str]] = {
     "上半身": ["上半身"],
     "首": ["首"],
     "頭": ["頭"],
+    "肩L": ["肩L", "左肩"],
+    "肩R": ["肩R", "右肩"],
     "腕L": ["腕L", "左腕"],
     "腕R": ["腕R", "右腕"],
     "肘L": ["肘L", "左肘", "左ひじ"],
@@ -277,7 +280,7 @@ class Fk:
             p = self.pmx.parent[node]
             offset = self.pmx.pos[node] if p == -1 else sub(self.pmx.pos[node], self.pmx.pos[p])
             pos = add(pos, quat_rot(rot, offset))
-            r = rots.get(self.idx_to_std.get(node))
+            r = rots.get(self.idx_to_std.get(node)) or rots.get(self.pmx.names[node])
             if r:
                 rot = quat_mul(rot, quat_axis_angle(*r))
         return pos, rot
@@ -342,6 +345,10 @@ def build_joints(pmx: PmxBones) -> dict[str, Joint]:
         # 前后摆：向前位移为主，惩罚上抬与侧摆
         return lambda d: dot(d, front) - 0.3 * abs(dot(d, up)) - 0.5 * abs(dot(d, side_dir))
 
+    def arm_swing_score(front, up):
+        # 摆臂：贴近身侧前后摆，重罚侧向（举太外会打不到胸前行进感）
+        return lambda d: dot(d, front) - 0.4 * dot(d, up) - 1.2 * abs(dot(d, side_dir))
+
     def flex_score(front, up):
         # 屈曲：末端上抬且向后收，惩罚侧摆（膝）
         return lambda d: dot(d, up) - dot(d, front) - 0.8 * abs(dot(d, side_dir))
@@ -360,7 +367,7 @@ def build_joints(pmx: PmxBones) -> dict[str, Joint]:
         j = pick_axis(fk, pmx, f"ひざ{side}", f"足首{side}", flex_score(front, up))
         if j:
             joints[f"knee{side}"] = j
-        j = pick_axis(fk, pmx, f"腕{side}", f"手首{side}", swing_score(front, up))
+        j = pick_axis(fk, pmx, f"腕{side}", f"手首{side}", arm_swing_score(front, up))
         if j:
             joints[f"arm{side}"] = j
         j = pick_axis(fk, pmx, f"肘{side}", f"手首{side}", elbow_score(front, up))
@@ -374,7 +381,40 @@ def build_joints(pmx: PmxBones) -> dict[str, Joint]:
     if j:
         joints["neck"] = j
 
-    return joints
+    # 肩内收：把手臂往胸膛方向收（左臂在 +x 侧则向 -x 收）
+    for side, xsign in (("L", 1.0), ("R", -1.0)):
+        if pmx.canonical(f"肩{side}") is None:
+            continue
+        inward = (-xsign, 0.0, 0.0)
+        j = pick_axis(
+            fk, pmx, f"肩{side}", f"手首{side}",
+            lambda d, iw=inward: dot(d, iw) - 0.2 * dot(d, up),
+        )
+        if j:
+            joints[f"shoulder{side}"] = j
+
+    # 尾巴：找 tail_XX_jnt 链，探测让尾巴尖侧摆的轴
+    tail = None
+    segs = sorted(
+        ((i, int(m.group(1))) for i, n in enumerate(pmx.names) if (m := re.match(r"^tail_(\d+)_jnt$", n))),
+        key=lambda t: t[1],
+    )
+    if len(segs) >= 2:
+        root_i, tip_i = segs[0][0], segs[-1][0]
+        base, _ = fk.world(tip_i, {})
+        best = None
+        for ai, axis in enumerate(AXES):
+            for sign in (1.0, -1.0):
+                moved, _ = fk.world(tip_i, {pmx.names[root_i]: (axis, math.radians(30) * sign)})
+                d = sub(moved, base)
+                sc = abs(dot(d, side_dir)) - 0.6 * abs(dot(d, up))
+                if best is None or sc > best[0]:
+                    best = (sc, ai, sign)
+        if best and best[0] > 1e-6:
+            tail = {"segs": [pmx.names[i] for i, _ in segs], "axis": AXES[best[1]], "sign": best[2]}
+            print(f"尾巴链: {len(segs)} 节，摆轴 axis={AXES[best[1]]} sign={best[2]:+.0f}")
+
+    return joints, tail
 
 
 # ---------------------------------------------------------------- VMD 写出
@@ -426,13 +466,14 @@ def deg(d):
     return math.radians(d)
 
 
-def generate(pmx: PmxBones, joints: dict[str, Joint], cycles: int = 3):
+def generate(pmx: PmxBones, joints: dict[str, Joint], tail=None, cycles: int = 3):
     T = 36  # 一个循环 36 帧（30fps，两步）
     half = T // 2
     frames: list[tuple[str, int, tuple, tuple]] = []
 
-    thigh_amp, knee_stance, knee_max = 36.0, 8.0, 62.0
-    arm_amp, elbow_bend = 24.0, 72.0
+    thigh_amp, knee_stance, knee_max = 36.0, 6.0, 48.0
+    arm_amp, elbow_bend = 34.0, 55.0
+    shoulder_pull, tail_amp = 12.0, 16.0
     spine_lean, neck_nod = 9.0, 5.0
     bob_amp, bob_bias = 0.55, -0.35
 
@@ -461,6 +502,10 @@ def generate(pmx: PmxBones, joints: dict[str, Joint], cycles: int = 3):
             rots.update(joints["spine"].rot(spine_lean))
         if "neck" in joints:
             rots.update(joints["neck"].rot(-neck_nod * 0.6))
+        if "shoulderL" in joints:
+            rots.update(joints["shoulderL"].rot(shoulder_pull))
+        if "shoulderR" in joints:
+            rots.update(joints["shoulderR"].rot(shoulder_pull))
         return rots
 
     def center_y(p: int) -> float:
@@ -485,11 +530,20 @@ def generate(pmx: PmxBones, joints: dict[str, Joint], cycles: int = 3):
             for alias in BONE_ALIASES.get(name, [name]):
                 if pmx.index(alias) is not None:
                     frames.append((alias, p, (0.0, 0.0, 0.0), q))
+        # 尾巴：沿链依次滞后相位的侧摆波
+        if tail:
+            for i, seg in enumerate(tail["segs"]):
+                ang = tail_amp * math.sin(2 * math.pi * cp / T - i * 0.55)
+                frames.append((seg, p, (0.0, 0.0, 0.0), quat_axis_angle(tail["axis"], math.radians(ang) * tail["sign"])))
     # 收尾帧 = 第 0 帧复制，保证无缝循环
     rots0 = pose(0)
     for alias in BONE_ALIASES["センター"]:
         if pmx.index(alias) is not None:
             frames.append((alias, total, (0.0, center_y(0), 0.0), (0.0, 0.0, 0.0, 1.0)))
+    if tail:
+        for i, seg in enumerate(tail["segs"]):
+            ang = tail_amp * math.sin(-i * 0.55)
+            frames.append((seg, total, (0.0, 0.0, 0.0), quat_axis_angle(tail["axis"], math.radians(ang) * tail["sign"])))
     for name, r in rots0.items():
         axis, angle = r
         q = quat_axis_angle(axis, angle)
@@ -556,7 +610,7 @@ def main():
     if pmx.index("足IK") is not None or pmx.index("左足ＩＫ") is not None or pmx.index("左足IK") is not None:
         print("模型有 足IK：本动作纯 FK，页面会自动关闭 IK")
 
-    joints = build_joints(pmx)
+    joints, tail = build_joints(pmx)
     print("探测到的关节轴:")
     for key, j in joints.items():
         print(f"  {key:10s} {j.name} axis={AXES[j.axis_index]} sign={j.sign:+.0f}")
@@ -568,7 +622,7 @@ def main():
         raise SystemExit(1)
     print("FK 校验通过：摆动相脚踝上抬、无钻地")
 
-    frames = generate(pmx, joints, cycles=args.cycles)
+    frames = generate(pmx, joints, tail=tail, cycles=args.cycles)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     write_vmd(out, "run", frames)
