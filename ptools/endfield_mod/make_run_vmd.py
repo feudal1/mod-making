@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import re
 import struct
@@ -482,7 +483,7 @@ def generate(pmx: PmxBones, joints: dict[str, Joint], tail=None, cycles: int = 3
     frames: list[tuple[str, int, tuple, tuple]] = []
 
     thigh_amp, knee_stance, knee_max = 44.0, 6.0, 48.0
-    arm_amp, elbow_bend = 34.0, 40.0
+    arm_amp, elbow_bend = 34.0, 60.0
     shoulder_pull, shoulder_c_pull, tail_amp = 15.0, 15.0, 16.0
     spine_lean, neck_nod = 9.0, 5.0
     bob_amp, bob_bias = 0.55, -0.35
@@ -635,6 +636,21 @@ def main():
             print(f"✗ {p}")
         raise SystemExit(1)
     print("FK 校验通过：摆动相脚踝上抬、无钻地")
+
+    # 静立姿势：绑定位姿 + 肩/肩C 内收（手臂放下贴胸），页面停步复位时应用
+    rest_pose = {}
+    for key, angle in (("shoulderL", shoulder_pull := 15.0), ("shoulderR", 15.0),
+                       ("shoulderCL", 15.0), ("shoulderCR", 15.0)):
+        j = joints.get(key)
+        if j:
+            axis, signed = j.rot(angle)[j.name]
+            q = quat_axis_angle(axis, signed)
+            for alias in BONE_ALIASES.get(j.name, [j.name]):
+                if pmx.index(alias) is not None:
+                    rest_pose[alias] = [round(v, 5) for v in q]
+    rest_path = Path(args.out).parent / "rest_pose.json"
+    rest_path.write_text(json.dumps(rest_pose, ensure_ascii=False), encoding="utf-8")
+    print(f"静立姿势 {rest_path}（{len(rest_pose)} 骨）")
 
     frames = generate(pmx, joints, tail=tail, cycles=args.cycles)
     out = Path(args.out)
