@@ -431,7 +431,7 @@ def generate(pmx: PmxBones, joints: dict[str, Joint], cycles: int = 3):
     half = T // 2
     frames: list[tuple[str, int, tuple, tuple]] = []
 
-    thigh_amp, knee_stance, knee_max = 26.0, 12.0, 95.0
+    thigh_amp, knee_stance, knee_max = 36.0, 8.0, 62.0
     arm_amp, elbow_bend = 24.0, 72.0
     spine_lean, neck_nod = 9.0, 5.0
     bob_amp, bob_bias = 0.55, -0.35
