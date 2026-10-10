@@ -75,6 +75,8 @@ def match_bone(name):
     return None
 
 bpy.ops.wm.read_homefile(use_factory_startup=True)
+bpy.ops.preferences.addon_enable(module="RE-Mesh-Editor-main")
+bpy.ops.preferences.addon_enable(module="mmd_tools")
 for o in list(bpy.data.objects):
     bpy.data.objects.remove(o, do_unlink=True)
 bpy.ops.re_mesh.importfile(
@@ -451,7 +453,9 @@ def shrink_applied(target_h=1.62):
     print(f"SHRINK k {k:.4f} arm {tuple(round(x, 3) for x in arm.scale)} head {head.z:.3f} mesh_h {top:.3f}")
     return k
 
-SHRINK_K = shrink_applied(1.62)
+# 不要再把骨架缩到 1.62。网格已经贴在原骨架上，再缩会和外部 cha000.skeleton.5 对不上，游戏里整个人被拉长。
+SHRINK_K = 1.0
+print("SHRINK skipped k 1.0 arm", tuple(round(x, 3) for x in arm.scale))
 HAND_SCALES = {}
 ELBOW_DEG = {}
 
@@ -497,8 +501,9 @@ def rotate_elbow(side):
     bpy.context.view_layer.update()
     print(f"ELBOW {side} after {(bone_pos(hand_name) - palm).length:.4f}")
 
-rotate_elbow("L_")
-rotate_elbow("R_")
+# 前臂旋转必须同时写进外部骨架。上次换算和编辑角对不上，脚本会跳过写入，所以这里不再改骨骼。
+# rotate_elbow("L_")
+# rotate_elbow("R_")
 
 def fit_hand_bones(side):
     """不移动手部顶点。手腕骨留在前臂末端，整条手指骨从手腕一起缩短到模型指尖。"""
@@ -539,8 +544,9 @@ def fit_hand_bones(side):
     bpy.context.view_layer.update()
     print(f"HAND {side} tip {bone_pos(tip_name).length:.3f} from_hand {(bone_pos(tip_name) - bone_pos(side + 'Hand')).length:.3f}")
 
-fit_hand_bones("L_")
-fit_hand_bones("R_")
+# 手指缩短同样要写进外部骨架。上面的前臂写入不可靠，这里也不改骨骼。
+# fit_hand_bones("L_")
+# fit_hand_bones("R_")
 
 def exported_local_rotation(name):
     data = arm.data.copy()
@@ -759,6 +765,7 @@ char.data.materials.clear()
 for i, src in enumerate(orig):
     m = src.copy()
     m.name = f"HOLD{i:02d}"
+    m["src_name"] = src.name
     char.data.materials.append(m)
 for p, idx in zip(char.data.polygons, face_idx):
     p.material_index = idx
@@ -772,9 +779,9 @@ def is_helper_map(png):
         return False
     norm = png.replace("/", "\\").lower()
     base = os.path.basename(norm)
-    if "\\spa\\" in norm:
+    if "\\spa\\" in norm or "\\sph\\" in norm or base.endswith(".bmp"):
         return True
-    return base.startswith("体s") or base in ("sp.png", "裙sp.png")
+    return base.startswith("体s") or base.startswith("spa") or base in ("sp.png", "裙sp.png")
 
 EYE_TILE = {
     "瞳.png": (0.0, 0.5),
@@ -797,6 +804,7 @@ for i, obj in enumerate(parts):
     src_mat = obj.data.materials[0] if obj.data.materials else None
     png = albedo_of(src_mat)
     base = os.path.basename(png)
+    src_name = src_mat["src_name"] if src_mat and "src_name" in src_mat.keys() else ""
     if is_helper_map(png) and base.lower() not in EYE_TILE:
         print("SKIP_MAP", os.path.basename(png), len(obj.data.vertices))
         continue
@@ -808,7 +816,9 @@ for i, obj in enumerate(parts):
         print("SKIP_DUP", n)
         continue
     seen_sig.add(sig)
-    if base == "体.png":
+    if src_name.startswith("裙"):
+        name = "dress2"
+    elif base == "体.png":
         name = "body"
     elif base == "裙.png":
         name = "dress2"
@@ -816,7 +826,7 @@ for i, obj in enumerate(parts):
         name = "yifu"
     elif base == "髮.png":
         name = "hei"
-    elif base in ("颜.png", "照れ.png"):
+    elif base in ("颜.png", "顏.png", "照れ.png"):
         name = "jin"
     elif base.lower() in EYE_TILE:
         name = "metal2"
@@ -865,6 +875,22 @@ if "metal2" not in by_name:
     stub_obj.data.materials.append(stub_mat)
     by_name["metal2"] = [stub_obj]
     print("STUB metal2")
+if "dress2" not in by_name:
+    hip = bone_pos("Hip")
+    stub = bpy.data.meshes.new("dress2_stub")
+    stub.from_pydata(
+        [(hip.x, hip.y, hip.z + 0.002), (hip.x + 0.001, hip.y, hip.z + 0.002), (hip.x, hip.y + 0.001, hip.z + 0.002)],
+        [],
+        [(0, 1, 2)],
+    )
+    stub.uv_layers.new(name="UVMap")
+    stub_obj = bpy.data.objects.new("dress2_stub", stub)
+    bpy.context.scene.collection.objects.link(stub_obj)
+    stub_obj.vertex_groups.new(name="Hip").add([0, 1, 2], 1.0, "REPLACE")
+    stub_mat = bpy.data.materials.new("dress2")
+    stub_obj.data.materials.append(stub_mat)
+    by_name["dress2"] = [stub_obj]
+    print("STUB dress2")
 order = ["body", "metal2", "hei", "dress2", "jin", "yifu"]
 slots = []
 for i, name in enumerate(order):
@@ -883,6 +909,20 @@ for o in slots:
     coll.objects.link(o)
 if arm.name not in coll.objects:
     coll.objects.link(arm)
+
+def ensure_uv2(obj):
+    layers = obj.data.uv_layers
+    if len(layers) == 0:
+        layers.new(name="UVMap")
+    if len(layers) >= 2:
+        return
+    src = [0.0] * (len(layers[0].data) * 2)
+    layers[0].data.foreach_get("uv", src)
+    dst = layers.new(name="UV2")
+    dst.data.foreach_set("uv", src)
+
+# 指南：和能显示贴图的网格一样，只留一套 UV，不加顶点色。
+print("UVS_EXPORT", [(o.name, len(o.data.uv_layers)) for o in slots])
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 res = bpy.ops.re_mesh.exportfile(filepath=OUT, targetCollection=coll.name, exportAllLODs=False, useBlenderMaterialName=False)
 print("EXPORT", res, os.path.getsize(OUT) if os.path.isfile(OUT) else 0)
@@ -929,12 +969,12 @@ if eye_srcs:
     print("EYE_TEX", bpy.ops.mt.tex_convert_dialog("EXEC_DEFAULT"), os.path.getsize(tex_out) if os.path.isfile(tex_out) else 0)
 
 import shutil
-skel_src = r"C:\Program Files (x86)\Steam\steamapps\common\RESIDENT EVIL 4  BIOHAZARD RE4\natives\STM\_Chainsaw\Character\ch\cha0\cha000.skeleton.5"
+skel_src = r"E:\mod_make\RE4_Fischl\extract\RE4_EXTRACT\re_chunk_000\natives\STM\_Chainsaw\Character\ch\cha0\cha000.skeleton.5"
 skel_orig = os.path.join(os.path.dirname(OUT), "cha000.skeleton.5.original")
 skel_out = os.path.join(os.path.dirname(OUT), "cha000.skeleton.5")
 if not os.path.isfile(skel_orig):
     shutil.copy2(skel_src, skel_orig)
-sys.path.append(r"C:\Users\Administrator\AppData\Roaming\Blender Foundation\Blender\4.2\scripts\addons\RE_Mesh_Editor")
+sys.path.append(r"C:\Users\Administrator\AppData\Roaming\Blender Foundation\Blender\4.5\scripts\addons\RE-Mesh-Editor-main")
 from modules.fbxskel.file_re_fbxskel import readFBXSkel, writeFBXSkel
 skel = readFBXSkel(skel_orig)
 for bone in skel.boneEntryList:

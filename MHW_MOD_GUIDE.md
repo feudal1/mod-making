@@ -204,3 +204,13 @@ C:\Program Files (x86)\Steam\steamapps\common\Monster Hunter World
 - 导出后看 `shorten` 的 `n`。一侧如果突然到几千而且包含裙子材质，说明选区抓宽了，不要把这个文件留在游戏里。
 - 皮甲和索拉两份身体都要导出。用户看的是索拉。
 - 装完告诉用户完全退出再进。不要只说已保存。
+
+## 本机路径与 FBX 源（2026-10-10 花盛百杏补充）
+
+- 本机（新机器）路径和上面不一样：游戏在 `G:/SteamLibrary/steamapps/common/Monster Hunter World`，原版 mod3 在 `D:/mhw_huasheng/old_machine/vanilla/pl/f_equip/`，Blender 是 `D:/blender/blender-4.2.23-windows-x64/blender.exe`（不是 C 盘）。
+- 花盛百杏（CH10027_01）不是 PMX，是崩坏 3 bundle 抽出的带骨 FBX，入口 `my_python/ptools/mhw_mod/write_back_fbx.py`，收空壳用同目录 `park_huasheng.py`，核对渲染用 `render_huasheng.py`。
+- 这套 FBX 有 4 套骨架（Body/Face/Rose/Arti），Face、Rose、Arti 的网格都停在各自骨架原点。Face 要按 `Bip001_Head` 锚点平移到头上；Rose、Arti 没有可对应的身体骨，直接删，不然就是掉在脚底的一坨（无权重顶点导出后全被塞进 `MhBone_000`）。
+- 骨名映射必须遍历全部顶点组名，不能只遍历 Body_Rig 的骨，否则 Face 的嘴/齿/眉等组漏映射，整批顶点无权重。
+- 身高基准用「头骨 → 脚底」全身高，不是「头 → 骨盆」：这套模型腿只占 55%，女猎人骨架腿占 68%，按头盆配会离地。配完再用 `fit_legs_to_ground()` 把腿 Z 向拉到原版脚尖（本例拉 1.091）。
+- MHW_Model_Editor 导出器的 65535 上限算的是导出顶点数 ≈ 角点数，不是 Blender 顶点数；2.7 万顶点的模型也要按角点 ~32000 分块。分块时绝不能写「反复对半切」循环——用未删除顶点算中位，值永远不变，会无限复制到 16 GB 崩溃（本次就这么崩过）。
+- `preserveSharpEdges=True` 会在克隆网格上做锐边分离，图集 UV 下会产生孤立顶点报错；`autoSolveRepeatedUVs` 也可能触发。导出按 (T,T)→(F,T)→(F,F) 回退，本模型最终用 (F,F)。注意导出器校验失败也返回 FINISHED，判定成功必须先删目标文件再看 size。
