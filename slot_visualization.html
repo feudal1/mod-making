@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8" />
+<title>方管插槽几何可视化</title>
+<style>
+  body { font-family: "Microsoft YaHei", "Segoe UI", sans-serif; margin: 12px; background: #fafafa; color: #222; }
+  h1 { font-size: 18px; margin: 0 0 8px 0; }
+  .legend { display: flex; gap: 18px; margin-bottom: 8px; font-size: 14px; }
+  .swatch { display: inline-block; width: 24px; height: 4px; vertical-align: middle; margin-right: 6px; }
+  .swatch.red { background: #d62728; }
+  .swatch.blue { background: #1f77b4; }
+  .swatch.host { background: #2ca02c; }
+  #svgwrap { background: #fff; border: 1px solid #ccc; display: inline-block; }
+  svg { display: block; }
+  .label { font-size: 11px; font-weight: 600; pointer-events: none; }
+  .label.red { fill: #d62728; }
+  .label.blue { fill: #1f77b4; }
+  .grid { stroke: #eee; stroke-width: 0.3; }
+  .small { font-size: 10px; fill: #888; }
+</style>
+</head>
+<body>
+<h1>方管插槽几何可视化（红=工具原切口 patch face，蓝=我画的 slot 矩形）</h1>
+<div class="legend">
+  <span><span class="swatch red"></span>patch face (工具原切口)</span>
+  <span><span class="swatch blue"></span>slot 矩形 (宿主上画的)</span>
+  <span><span class="swatch host"></span>宿主顶壁边界</span>
+</div>
+<div id="svgwrap"></div>
+
+<script>
+// 内联数据 - 直接渲染示例数据（跑完插件后用真实数据替换）
+const DATA = {
+  "patchFaceA": [
+    [
+      13.0,
+      -20.0,
+      182.0
+    ],
+    [
+      13.0,
+      -20.0,
+      180.0
+    ],
+    [
+      24.5,
+      -20.0,
+      180.0
+    ],
+    [
+      24.5,
+      -20.0,
+      182.0
+    ],
+    [
+      26.0,
+      -20.0,
+      183.5
+    ],
+    [
+      28.0,
+      -20.0,
+      183.5
+    ],
+    [
+      28.0,
+      -20.0,
+      236.5
+    ],
+    [
+      26.0,
+      -20.0,
+      236.5
+    ],
+    [
+      24.5,
+      -20.0,
+      238.0
+    ],
+    [
+      24.5,
+      -20.0,
+      240.0
+    ],
+    [
+      13.0,
+      -20.0,
+      240.0
+    ],
+    [
+      13.0,
+      -20.0,
+      238.0
+    ]
+  ],
+  "patchFaceB": [
+    [
+      -12.0,
+      -20.0,
+      183.5
+    ],
+    [
+      -10.0,
+      -20.0,
+      183.5
+    ],
+    [
+      -8.5,
+      -20.0,
+      182.0
+    ],
+    [
+      -8.5,
+      -20.0,
+      180.0
+    ],
+    [
+      3.0,
+      -20.0,
+      180.0
+    ],
+    [
+      3.0,
+      -20.0,
+      182.0
+    ],
+    [
+      3.0,
+      -20.0,
+      238.0
+    ],
+    [
+      3.0,
+      -20.0,
+      240.0
+    ],
+    [
+      -8.5,
+      -20.0,
+      240.0
+    ],
+    [
+      -8.5,
+      -20.0,
+      238.0
+    ],
+    [
+      -10.0,
+      -20.0,
+      236.5
+    ],
+    [
+      -12.0,
+      -20.0,
+      236.5
+    ]
+  ],
+  "slotRectA": [
+    [
+      2.0,
+      -20.0,
+      237.0
+    ],
+    [
+      14.0,
+      -20.0,
+      237.0
+    ],
+    [
+      14.0,
+      -20.0,
+      240.0
+    ],
+    [
+      2.0,
+      -20.0,
+      240.0
+    ]
+  ],
+  "slotRectB": [
+    [
+      2.0,
+      -20.0,
+      180.0
+    ],
+    [
+      14.0,
+      -20.0,
+      180.0
+    ],
+    [
+      14.0,
+      -20.0,
+      183.0
+    ],
+    [
+      2.0,
+      -20.0,
+      183.0
+    ]
+  ],
+  "_axes": {
+    "h": 0,
+    "v": 2,
+    "hName": "X",
+    "vName": "Z"
+  }
+};
+
+const PADDING = 6;
+const PX_PER_MM = 14;
+
+// 投影轴：法向轴上坐标恒定 → 选另一轴当横轴，避免塌缩为一条线
+const AX = DATA._axes || { h: 0, v: 2 };
+const HAX = AX.h, VAX = AX.v;
+
+function mm(v) { return v * PX_PER_MM; }
+
+function projectTo2D(pts) {
+  return pts.map(p => ({ x: p[HAX], z: p[VAX] }));
+}
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+function drawPolyline(pts2d, color, width) {
+  return el('polyline', {
+    points: pts2d.map(p => `${mm(p.x)},${mm(p.z)}`).join(' '),
+    fill: 'none', stroke: color, 'stroke-width': width || 0.8
+  });
+}
+
+function drawCircle(cx, cz, r, color, fill) {
+  return el('circle', {
+    cx: mm(cx), cy: mm(cz), r: mm(r), stroke: color, fill: fill || 'none', 'stroke-width': 0.5
+  });
+}
+
+function drawText(x, z, txt, cls) {
+  const t = el('text', {
+    x: mm(x), y: mm(z), 'text-anchor': 'middle', 'dominant-baseline': 'central'
+  });
+  t.setAttribute('class', 'label ' + (cls || ''));
+  t.textContent = txt;
+  return t;
+}
+
+function sortCCW(pts2d) {
+  const cx = pts2d.reduce((s, p) => s + p.x, 0) / pts2d.length;
+  const cz = pts2d.reduce((s, p) => s + p.z, 0) / pts2d.length;
+  return [...pts2d].sort((a, b) => Math.atan2(a.z - cz, a.x - cx) - Math.atan2(b.z - cz, b.x - cx));
+}
+
+(function render() {
+  const data = DATA;
+  const allX = [], allZ = [];
+  function collect(pts) {
+    projectTo2D(pts).forEach(p => { allX.push(p.x); allZ.push(p.z); });
+  }
+  collect(data.patchFaceA);
+  collect(data.patchFaceB);
+  collect(data.slotRectA);
+  collect(data.slotRectB);
+
+  const minX = Math.min(...allX) - PADDING;
+  const maxX = Math.max(...allX) + PADDING;
+  const minZ = Math.min(...allZ) - PADDING;
+  const maxZ = Math.max(...allZ) + PADDING;
+
+  const w = (maxX - minX) * PX_PER_MM;
+  const h = (maxZ - minZ) * PX_PER_MM;
+  const svg = el('svg', { width: w, height: h, viewBox: `${mm(minX)} ${mm(minZ)} ${w} ${h}` });
+
+  // 网格 5mm
+  for (let gx = Math.floor(minX / 5) * 5; gx <= maxX; gx += 5) {
+    el('line', { x1: mm(gx), y1: mm(minZ), x2: mm(gx), y2: mm(maxZ), class: 'grid' }, svg);
+  }
+  for (let gz = Math.floor(minZ / 5) * 5; gz <= maxZ; gz += 5) {
+    el('line', { x1: mm(minX), y1: mm(gz), x2: mm(maxX), y2: mm(gz), class: 'grid' }, svg);
+  }
+
+  // 宿主边框：不再写死绝对坐标（之前 ±20/±30 是以原点为中心，跟实际几何
+  // 常常离原点几百 mm 完全对不上）。改成按真实几何的包络框自动生成，
+  // 保证画的东西一定在框里。
+  const hostMargin = 2;
+  const hostMinX = Math.min(...allX) - hostMargin;
+  const hostMaxX = Math.max(...allX) + hostMargin;
+  const hostMinZ = Math.min(...allZ) - hostMargin;
+  const hostMaxZ = Math.max(...allZ) + hostMargin;
+  const hostRect = [
+    { x: hostMinX, z: hostMinZ },
+    { x: hostMaxX, z: hostMinZ },
+    { x: hostMaxX, z: hostMaxZ },
+    { x: hostMinX, z: hostMaxZ }
+  ];
+  svg.appendChild(drawPolyline(hostRect.concat([hostRect[0]]), '#2ca02c', 0.8));
+
+  // patch face A 红
+  const ptsA = sortCCW(projectTo2D(data.patchFaceA));
+  const cAx = ptsA.reduce((s, p) => s + p.x, 0) / ptsA.length;
+  const cAz = ptsA.reduce((s, p) => s + p.z, 0) / ptsA.length;
+  svg.appendChild(drawPolyline(ptsA.concat([ptsA[0]]), '#d62728', 1.2));
+  ptsA.forEach((p, i) => {
+    svg.appendChild(drawCircle(p.x, p.z, 0.5, '#d62728', '#fff'));
+    svg.appendChild(drawText(p.x, p.z, `A${i + 1}`, 'red'));
+  });
+
+  // patch face B 红
+  const ptsB = sortCCW(projectTo2D(data.patchFaceB));
+  const cBx = ptsB.reduce((s, p) => s + p.x, 0) / ptsB.length;
+  const cBz = ptsB.reduce((s, p) => s + p.z, 0) / ptsB.length;
+  svg.appendChild(drawPolyline(ptsB.concat([ptsB[0]]), '#d62728', 1.2));
+  ptsB.forEach((p, i) => {
+    svg.appendChild(drawCircle(p.x, p.z, 0.5, '#d62728', '#fff'));
+    svg.appendChild(drawText(p.x, p.z, `B${i + 1}`, 'red'));
+  });
+
+  // slot A 蓝 + 标号
+  const sA = projectTo2D(data.slotRectA);
+  svg.appendChild(drawPolyline(sA.concat([sA[0]]), '#1f77b4', 1.2));
+  sA.forEach((p, i) => {
+    svg.appendChild(drawCircle(p.x, p.z, 0.4, '#1f77b4', '#fff'));
+    svg.appendChild(drawText(p.x, p.z, `a${i + 1}`, 'blue'));
+  });
+
+  // slot B 蓝
+  const sB = projectTo2D(data.slotRectB);
+  svg.appendChild(drawPolyline(sB.concat([sB[0]]), '#1f77b4', 1.2));
+  sB.forEach((p, i) => {
+    svg.appendChild(drawCircle(p.x, p.z, 0.4, '#1f77b4', '#fff'));
+    svg.appendChild(drawText(p.x, p.z, `b${i + 1}`, 'blue'));
+  });
+
+  // 轴标签（按当前投影面动态显示，位置跟着真实几何走，不再写死）
+  const xlbl = el('text', { x: mm(hostMaxX - 1), y: mm(hostMinZ + 1), 'text-anchor': 'end', class: 'small' });
+  xlbl.textContent = `+${AX.hName || 'X'} (截面宽向)`;
+  svg.appendChild(xlbl);
+  const zlbl = el('text', { x: mm(hostMaxX - 1), y: mm(hostMaxZ - 1.5), 'text-anchor': 'end', class: 'small' });
+  zlbl.textContent = `+${AX.vName || 'Z'} (方管长向)`;
+  svg.appendChild(zlbl);
+
+  // 中心标签
+  const cAtxt = el('text', { x: mm(cAx + 2), y: mm(cAz - 2.5), 'text-anchor': 'start', class: 'label red' });
+  cAtxt.textContent = `A中心 (${cAx.toFixed(1)}, ${cAz.toFixed(1)})`;
+  svg.appendChild(cAtxt);
+  const cBtxt = el('text', { x: mm(cBx - 2), y: mm(cBz - 2.5), 'text-anchor': 'end', class: 'label red' });
+  cBtxt.textContent = `B中心 (${cBx.toFixed(1)}, ${cBz.toFixed(1)})`;
+  svg.appendChild(cBtxt);
+
+  document.getElementById('svgwrap').appendChild(svg);
+})();
+</script>
+</body>
+</html>

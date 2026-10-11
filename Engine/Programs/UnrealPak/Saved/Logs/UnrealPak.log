@@ -1,0 +1,346 @@
+﻿Log file open, 10/04/26 22:03:26
+LogPlatformFile: Not using cached read wrapper
+LogInit:Display: RandInit(-521196248) SRandInit(-521196246).
+LogTaskGraph: Started task graph with 3 named threads and 8 total threads with 1 sets of task threads.
+LogInit: Version: 4.12.0-0+UE4
+LogInit: API Version: 0
+LogInit: Net Version: 0
+LogDevObjectVersion: Number of dev versions registered: 13
+LogDevObjectVersion:   Dev-Blueprints (B0D832E4-1F89-4F0D-ACCF-7EB736FD4AA2): 3
+LogDevObjectVersion:   Dev-Build (E1C64328-A22C-4D53-A36C-8E866417BD8C): 0
+LogDevObjectVersion:   Dev-Core (375EC13C-06E4-48FB-B500-84F0262A717E): 1
+LogDevObjectVersion:   Dev-Editor (E4B068ED-F494-42E9-A231-DA0B2E46BB41): 1
+LogDevObjectVersion:   Dev-Framework (CFFC743F-43B0-4480-9391-14DF171D2073): 3
+LogDevObjectVersion:   Dev-Mobile (B02B49B5-BB20-44E9-A304-32B752E40360): 0
+LogDevObjectVersion:   Dev-Networking (A4E4105C-59A1-49B5-A7C5-40C4547EDFEE): 0
+LogDevObjectVersion:   Dev-Online (39C831C9-5AE6-47DC-9A44-9C173E1C8E7C): 0
+LogDevObjectVersion:   Dev-Physics (78F01B33-EBEA-4F98-B9B4-84EACCB95AA2): 0
+LogDevObjectVersion:   Dev-Platform (6631380F-2D4D-43E0-8009-CF276956A95A): 0
+LogDevObjectVersion:   Dev-Rendering (12F88B9F-8875-4AFC-A67C-D90C383ABD29): 0
+LogDevObjectVersion:   Dev-Sequencer (7B5AE74C-D270-4C10-A958-57980B212A5A): 0
+LogDevObjectVersion:   Dev-VR (D7296918-1DD6-4BDD-9DE2-64A83CC13884): 0
+LogInit: Compiled (64-bit): Mar 29 2016 06:45:58
+LogInit: Compiled with Visual C++: 19.00.23026.00
+LogInit: Build Configuration: Development
+LogInit: Branch Name: UE4
+LogInit: Command line: C:\Users\Administrator\AppData\Local\Temp\sifu_mod_26pb5irk\pakchunk99-XXX-P.pak -create=C:\Users\Administrator\AppData\Local\Temp\sifu_mod_26pb5irk\filelist.txt -compress
+LogInit: Base directory: E:/code/code/my_python/ptools/ue_skill/
+LogInit: Installed Engine Build: 0
+LogInit: Computer: WIN-OMD7FBORB2F
+LogInit: User: Administrator
+LogInit: CPU Page size=65536, Cores=6
+LogInit: High frequency timer resolution =10.000000 MHz
+LogMemory: Memory total: Physical=15.8GB (16GB approx)
+LogMemory: Platform Memory Stats for Windows
+LogMemory: Process Physical Memory: 17.42 MB used, 17.42 MB peak
+LogMemory: Process Virtual Memory: 41.56 MB used, 41.56 MB peak
+LogMemory: Physical Memory: 11080.70 MB used, 16223.24 MB total
+LogMemory: Virtual Memory: 4284.39 MB used, 134217728.00 MB total
+LogPaths:Warning: No paths for game localization data were specifed in the game configuration.
+LogInit:Warning: No paths for engine localization data were specifed in the engine configuration.
+LogTextLocalizationManager: No translations for ('') exist, falling back to 'en' for localization and internationalization data.
+LogPakFile:Display: Loading response file C:\Users\Administrator\AppData\Local\Temp\sifu_mod_26pb5irk\filelist.txt
+LogPakFile: Added file Source: C:/Users/Administrator/AppData/Local/Temp/sifu_mod_26pb5irk/pakchunk99-XXX-P/*.* Dest: ../../../
+LogPakFile:Display: Added 1 entries to add to pak file.
+LogPakFile:Display: Collecting files to add to pak file...
+LogPakFile:Display: Collected 299 files in 0.00s.
+LogPakFile: Added compressed file "Materials/Beyd_Avatar_Girl_ArmAcc_S0034_01_Tex_Diffuse_png_ncl1_1.uasset", 47.66% of original size. Compressed Size 968 bytes, Original Size 2031 bytes. 
+LogPakFile: Added compressed file "Materials/Beyd_Avatar_Girl_ArmAcc_S0034_01_Tex_Diffuse_png_ncl1_1.uexp", 32.58% of original size. Compressed Size 172 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/Beyd_Avatar_Girl_Earwear_S0034_01_Tex_Diffuse_pn_ncl1_1.uasset", 47.46% of original size. Compressed Size 964 bytes, Original Size 2031 bytes. 
+LogPakFile: Added compressed file "Materials/Beyd_Avatar_Girl_Earwear_S0034_01_Tex_Diffuse_pn_ncl1_1.uexp", 32.58% of original size. Compressed Size 172 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/Beyd_Avatar_Girl_Headwear_S0034_01_Tex_Diffuse_p_ncl1_1.uasset", 47.61% of original size. Compressed Size 967 bytes, Original Size 2031 bytes. 
+LogPakFile: Added compressed file "Materials/Beyd_Avatar_Girl_Headwear_S0034_01_Tex_Diffuse_p_ncl1_1.uexp", 32.58% of original size. Compressed Size 172 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/Beyd_Avatar_Girl_LegAcc_S0034_01_Tex_SockDiffuse_ncl1_1.uasset", 47.71% of original size. Compressed Size 969 bytes, Original Size 2031 bytes. 
+LogPakFile: Added compressed file "Materials/Beyd_Avatar_Girl_LegAcc_S0034_01_Tex_SockDiffuse_ncl1_1.uexp", 32.58% of original size. Compressed Size 172 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/Beyd_Avatar_Girl_Shoe_S0034_01_Tex_Diffuse_png_ncl1_1.uasset", 47.46% of original size. Compressed Size 962 bytes, Original Size 2027 bytes. 
+LogPakFile: Added compressed file "Materials/Beyd_Avatar_Girl_Shoe_S0034_01_Tex_Diffuse_png_ncl1_1.uexp", 32.58% of original size. Compressed Size 172 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/Beyd_Avatar_Girl_Top_S0034_01_Tex_Diffuse_png_ncl1_1.uasset", 47.56% of original size. Compressed Size 963 bytes, Original Size 2025 bytes. 
+LogPakFile: Added compressed file "Materials/Beyd_Avatar_Girl_Top_S0034_01_Tex_Diffuse_png_ncl1_1.uexp", 32.58% of original size. Compressed Size 172 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/Beyd_Avatar_Girl_WaistAcc_S0034_01_Tex_Diffuse_p_ncl1_1.uasset", 47.51% of original size. Compressed Size 965 bytes, Original Size 2031 bytes. 
+LogPakFile: Added compressed file "Materials/Beyd_Avatar_Girl_WaistAcc_S0034_01_Tex_Diffuse_p_ncl1_1.uexp", 32.58% of original size. Compressed Size 172 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/body_leotard_nahida_hexie_png_ncl1_1.uasset", 47.62% of original size. Compressed Size 949 bytes, Original Size 1993 bytes. 
+LogPakFile: Added compressed file "Materials/body_leotard_nahida_hexie_png_ncl1_1.uexp", 32.58% of original size. Compressed Size 172 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/common_face_d.uasset", 47.82% of original size. Compressed Size 933 bytes, Original Size 1951 bytes. 
+LogPakFile: Added compressed file "Materials/common_face_d.uexp", 32.58% of original size. Compressed Size 172 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/M_Chara_Childs_Hair_Replica.uasset", 56.69% of original size. Compressed Size 1241 bytes, Original Size 2189 bytes. 
+LogPakFile: Added compressed file "Materials/M_Chara_Childs_Hair_Replica.uexp", 24.28% of original size. Compressed Size 3907 bytes, Original Size 16090 bytes. 
+LogPakFile: Added compressed file "Materials/M_Mod_Veil.uasset", 57.33% of original size. Compressed Size 1243 bytes, Original Size 2168 bytes. 
+LogPakFile: Added compressed file "Materials/M_Mod_Veil.uexp", 20.10% of original size. Compressed Size 5330 bytes, Original Size 26514 bytes. 
+LogPakFile: Added compressed file "Materials/metal2_png_ncl1_1.uasset", 47.21% of original size. Compressed Size 923 bytes, Original Size 1955 bytes. 
+LogPakFile: Added compressed file "Materials/metal2_png_ncl1_1.uexp", 32.58% of original size. Compressed Size 172 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/png_2.uasset", 46.13% of original size. Compressed Size 941 bytes, Original Size 2040 bytes. 
+LogPakFile: Added compressed file "Materials/png_2.uexp", 32.95% of original size. Compressed Size 174 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/png_3_ncl1_1.uasset", 47.20% of original size. Compressed Size 918 bytes, Original Size 1945 bytes. 
+LogPakFile: Added compressed file "Materials/png_3_ncl1_1.uexp", 32.58% of original size. Compressed Size 172 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/png_4_ncl1_1.uasset", 47.20% of original size. Compressed Size 918 bytes, Original Size 1945 bytes. 
+LogPakFile: Added compressed file "Materials/png_4_ncl1_1.uexp", 32.58% of original size. Compressed Size 172 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/png_5_ncl1_1.uasset", 47.20% of original size. Compressed Size 918 bytes, Original Size 1945 bytes. 
+LogPakFile: Added compressed file "Materials/png_5_ncl1_1.uexp", 32.58% of original size. Compressed Size 172 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/png_6.uasset", 45.98% of original size. Compressed Size 938 bytes, Original Size 2040 bytes. 
+LogPakFile: Added compressed file "Materials/png_6.uexp", 32.95% of original size. Compressed Size 174 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/png_7.uasset", 46.13% of original size. Compressed Size 941 bytes, Original Size 2040 bytes. 
+LogPakFile: Added compressed file "Materials/png_7.uexp", 32.95% of original size. Compressed Size 174 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/png_8.uasset", 46.13% of original size. Compressed Size 941 bytes, Original Size 2040 bytes. 
+LogPakFile: Added compressed file "Materials/png_8.uexp", 32.95% of original size. Compressed Size 174 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/sp_png_ncl1_1.uasset", 47.20% of original size. Compressed Size 919 bytes, Original Size 1947 bytes. 
+LogPakFile: Added compressed file "Materials/sp_png_ncl1_1.uexp", 32.58% of original size. Compressed Size 172 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_actor_typhoea_body_01_D_ncl1_1.uasset", 47.05% of original size. Compressed Size 934 bytes, Original Size 1985 bytes. 
+LogPakFile: Added compressed file "Materials/T_actor_typhoea_body_01_D_ncl1_1.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_actor_typhoea_cloth_01_D_ncl1_1.uasset", 47.51% of original size. Compressed Size 944 bytes, Original Size 1987 bytes. 
+LogPakFile: Added compressed file "Materials/T_actor_typhoea_cloth_01_D_ncl1_1.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_actor_typhoea_cloth_02_D_ncl1_1.uasset", 47.66% of original size. Compressed Size 947 bytes, Original Size 1987 bytes. 
+LogPakFile: Added compressed file "Materials/T_actor_typhoea_cloth_02_D_ncl1_1.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_actor_typhoea_cloth_06_D_ncl1_1.uasset", 47.56% of original size. Compressed Size 945 bytes, Original Size 1987 bytes. 
+LogPakFile: Added compressed file "Materials/T_actor_typhoea_cloth_06_D_ncl1_1.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_actor_typhoea_face_01_D_ncl1_1.uasset", 47.61% of original size. Compressed Size 945 bytes, Original Size 1985 bytes. 
+LogPakFile: Added compressed file "Materials/T_actor_typhoea_face_01_D_ncl1_1.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_actor_typhoea_hair_01_D_ncl1_1.uasset", 47.61% of original size. Compressed Size 945 bytes, Original Size 1985 bytes. 
+LogPakFile: Added compressed file "Materials/T_actor_typhoea_hair_01_D_ncl1_1.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_actor_typhoea_iris_01_D_ncl1_1.uasset", 47.61% of original size. Compressed Size 945 bytes, Original Size 1985 bytes. 
+LogPakFile: Added compressed file "Materials/T_actor_typhoea_iris_01_D_ncl1_1.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_mat_00.uasset", 46.28% of original size. Compressed Size 951 bytes, Original Size 2055 bytes. 
+LogPakFile: Added compressed file "Materials/T_mat_00.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_mat_00_ncl1_1.uasset", 47.31% of original size. Compressed Size 923 bytes, Original Size 1951 bytes. 
+LogPakFile: Added compressed file "Materials/T_mat_00_ncl1_1.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_mat_02_ncl1_1.uasset", 47.31% of original size. Compressed Size 923 bytes, Original Size 1951 bytes. 
+LogPakFile: Added compressed file "Materials/T_mat_02_ncl1_1.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_mat_04_ncl1_1.uasset", 47.31% of original size. Compressed Size 923 bytes, Original Size 1951 bytes. 
+LogPakFile: Added compressed file "Materials/T_mat_04_ncl1_1.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_mat_05_ncl1_1.uasset", 47.21% of original size. Compressed Size 921 bytes, Original Size 1951 bytes. 
+LogPakFile: Added compressed file "Materials/T_mat_05_ncl1_1.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_mat_06_ncl1_1.uasset", 47.26% of original size. Compressed Size 922 bytes, Original Size 1951 bytes. 
+LogPakFile: Added compressed file "Materials/T_mat_06_ncl1_1.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_1_d.uasset", 47.89% of original size. Compressed Size 943 bytes, Original Size 1969 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_1_d.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_2_d.uasset", 47.18% of original size. Compressed Size 929 bytes, Original Size 1969 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_2_d.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_3_d.uasset", 47.13% of original size. Compressed Size 928 bytes, Original Size 1969 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_3_d.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_eyes_d.uasset", 47.65% of original size. Compressed Size 941 bytes, Original Size 1975 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_eyes_d.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_face_d.uasset", 47.39% of original size. Compressed Size 936 bytes, Original Size 1975 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_face_d.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_face_d_ncl1_1.uasset", 47.05% of original size. Compressed Size 934 bytes, Original Size 1985 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_face_d_ncl1_1.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_hair_1_d2.uasset", 47.65% of original size. Compressed Size 944 bytes, Original Size 1981 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_hair_1_d2.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_hair_2_d.uasset", 47.65% of original size. Compressed Size 943 bytes, Original Size 1979 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_hair_2_d.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_weapon_01_d.uasset", 47.41% of original size. Compressed Size 941 bytes, Original Size 1985 bytes. 
+LogPakFile: Added compressed file "Materials/T_player_072_radio_weapon_01_d.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_Player_072_weapon_2_d.uasset", 47.13% of original size. Compressed Size 929 bytes, Original Size 1971 bytes. 
+LogPakFile: Added compressed file "Materials/T_Player_072_weapon_2_d.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_00.uasset", 46.40% of original size. Compressed Size 955 bytes, Original Size 2058 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_00.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_01.uasset", 46.16% of original size. Compressed Size 950 bytes, Original Size 2058 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_01.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_02.uasset", 46.11% of original size. Compressed Size 949 bytes, Original Size 2058 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_02.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_03.uasset", 46.21% of original size. Compressed Size 951 bytes, Original Size 2058 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_03.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_04.uasset", 46.26% of original size. Compressed Size 952 bytes, Original Size 2058 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_04.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_05.uasset", 46.11% of original size. Compressed Size 949 bytes, Original Size 2058 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_05.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_06.uasset", 46.16% of original size. Compressed Size 950 bytes, Original Size 2058 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_06.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_07.uasset", 46.31% of original size. Compressed Size 953 bytes, Original Size 2058 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_07.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_07_veil.uasset", 51.05% of original size. Compressed Size 1090 bytes, Original Size 2135 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_07_veil.uexp", 19.58% of original size. Compressed Size 337 bytes, Original Size 1721 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_08.uasset", 46.16% of original size. Compressed Size 950 bytes, Original Size 2058 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_08.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_08_veil.uasset", 51.01% of original size. Compressed Size 1089 bytes, Original Size 2135 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_08_veil.uexp", 18.71% of original size. Compressed Size 322 bytes, Original Size 1721 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_09.uasset", 46.40% of original size. Compressed Size 955 bytes, Original Size 2058 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_09.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_10.uasset", 46.41% of original size. Compressed Size 951 bytes, Original Size 2049 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_10.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_11.uasset", 46.41% of original size. Compressed Size 951 bytes, Original Size 2049 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_11.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_11_veil.uasset", 51.05% of original size. Compressed Size 1090 bytes, Original Size 2135 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_11_veil.uexp", 18.71% of original size. Compressed Size 322 bytes, Original Size 1721 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_12.uasset", 46.36% of original size. Compressed Size 950 bytes, Original Size 2049 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_12.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_12_veil.uasset", 51.05% of original size. Compressed Size 1090 bytes, Original Size 2135 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_12_veil.uexp", 18.71% of original size. Compressed Size 322 bytes, Original Size 1721 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_13.uasset", 46.41% of original size. Compressed Size 951 bytes, Original Size 2049 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_13.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_13_veil.uasset", 51.19% of original size. Compressed Size 1093 bytes, Original Size 2135 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_13_veil.uexp", 18.71% of original size. Compressed Size 322 bytes, Original Size 1721 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_14.uasset", 46.41% of original size. Compressed Size 951 bytes, Original Size 2049 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_14.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_15.uasset", 46.51% of original size. Compressed Size 953 bytes, Original Size 2049 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_15.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_15_veil.uasset", 51.05% of original size. Compressed Size 1090 bytes, Original Size 2135 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_15_veil.uexp", 18.71% of original size. Compressed Size 322 bytes, Original Size 1721 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_16.uasset", 46.46% of original size. Compressed Size 952 bytes, Original Size 2049 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_16.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_16_veil.uasset", 51.01% of original size. Compressed Size 1089 bytes, Original Size 2135 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_16_veil.uexp", 18.71% of original size. Compressed Size 322 bytes, Original Size 1721 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_17.uasset", 46.51% of original size. Compressed Size 953 bytes, Original Size 2049 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_17.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_17_veil.uasset", 51.10% of original size. Compressed Size 1091 bytes, Original Size 2135 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_17_veil.uexp", 18.71% of original size. Compressed Size 322 bytes, Original Size 1721 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_18.uasset", 46.46% of original size. Compressed Size 952 bytes, Original Size 2049 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_18.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_18_veil.uasset", 51.12% of original size. Compressed Size 1097 bytes, Original Size 2146 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_18_veil.uexp", 19.58% of original size. Compressed Size 337 bytes, Original Size 1721 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_19.uasset", 46.41% of original size. Compressed Size 951 bytes, Original Size 2049 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_19.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_19_veil.uasset", 51.40% of original size. Compressed Size 1160 bytes, Original Size 2257 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_19_veil.uexp", 19.15% of original size. Compressed Size 365 bytes, Original Size 1906 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_20.uasset", 46.46% of original size. Compressed Size 952 bytes, Original Size 2049 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_20.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_21.uasset", 46.61% of original size. Compressed Size 955 bytes, Original Size 2049 bytes. 
+LogPakFile: Added compressed file "Materials/T_slot_21.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Materials/颜_ncl1_1.uasset", 48.01% of original size. Compressed Size 955 bytes, Original Size 1989 bytes. 
+LogPakFile: Added compressed file "Materials/颜_ncl1_1.uexp", 32.77% of original size. Compressed Size 173 bytes, Original Size 528 bytes. 
+LogPakFile: Added compressed file "Meshes/SK_W_MainChar_01.uasset", 40.92% of original size. Compressed Size 4863 bytes, Original Size 11885 bytes. 
+LogPakFile: Added compressed file "Meshes/SK_W_MainChar_01.uexp", 30.81% of original size. Compressed Size 11406357 bytes, Original Size 37017930 bytes. 
+LogPakFile: Added compressed file "Meshes/SK_W_MainChar_01_PhysicsAsset.uasset", 30.73% of original size. Compressed Size 1838 bytes, Original Size 5981 bytes. 
+LogPakFile: Added compressed file "Meshes/SK_W_MainChar_01_PhysicsAsset.uexp", 12.27% of original size. Compressed Size 2361 bytes, Original Size 19236 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_ArmAcc_S0034_01_Tex_Diffuse_png_ncl1_1.uasset", 57.80% of original size. Compressed Size 467 bytes, Original Size 808 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_ArmAcc_S0034_01_Tex_Diffuse_png_ncl1_1.ubulk", 40.89% of original size. Compressed Size 35171 bytes, Original Size 86016 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_ArmAcc_S0034_01_Tex_Diffuse_png_ncl1_1.uexp", 74.15% of original size. Compressed Size 1446 bytes, Original Size 1950 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_Earwear_S0034_01_Tex_Diffuse_pn_ncl1_1.uasset", 57.67% of original size. Compressed Size 466 bytes, Original Size 808 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_Earwear_S0034_01_Tex_Diffuse_pn_ncl1_1.ubulk", 19.13% of original size. Compressed Size 7836 bytes, Original Size 40960 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_Earwear_S0034_01_Tex_Diffuse_pn_ncl1_1.uexp", 45.57% of original size. Compressed Size 1492 bytes, Original Size 3274 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_Headwear_S0034_01_Tex_Diffuse_p_ncl1_1.uasset", 57.67% of original size. Compressed Size 466 bytes, Original Size 808 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_Headwear_S0034_01_Tex_Diffuse_p_ncl1_1.ubulk", 36.86% of original size. Compressed Size 31708 bytes, Original Size 86016 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_Headwear_S0034_01_Tex_Diffuse_p_ncl1_1.uexp", 65.69% of original size. Compressed Size 1281 bytes, Original Size 1950 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_LegAcc_S0034_01_Tex_SockDiffuse_ncl1_1.uasset", 57.92% of original size. Compressed Size 468 bytes, Original Size 808 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_LegAcc_S0034_01_Tex_SockDiffuse_ncl1_1.ubulk", 12.06% of original size. Compressed Size 83953 bytes, Original Size 696320 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_LegAcc_S0034_01_Tex_SockDiffuse_ncl1_1.uexp", 48.00% of original size. Compressed Size 1606 bytes, Original Size 3346 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_Shoe_S0034_01_Tex_Diffuse_png_ncl1_1.uasset", 57.71% of original size. Compressed Size 464 bytes, Original Size 804 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_Shoe_S0034_01_Tex_Diffuse_png_ncl1_1.ubulk", 29.58% of original size. Compressed Size 102989 bytes, Original Size 348160 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_Shoe_S0034_01_Tex_Diffuse_png_ncl1_1.uexp", 69.74% of original size. Compressed Size 1385 bytes, Original Size 1986 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_Top_S0034_01_Tex_Diffuse_png_ncl1_1.uasset", 57.86% of original size. Compressed Size 464 bytes, Original Size 802 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_Top_S0034_01_Tex_Diffuse_png_ncl1_1.ubulk", 50.63% of original size. Compressed Size 352522 bytes, Original Size 696320 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_Top_S0034_01_Tex_Diffuse_png_ncl1_1.uexp", 84.70% of original size. Compressed Size 2834 bytes, Original Size 3346 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_WaistAcc_S0034_01_Tex_Diffuse_p_ncl1_1.uasset", 57.80% of original size. Compressed Size 467 bytes, Original Size 808 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_WaistAcc_S0034_01_Tex_Diffuse_p_ncl1_1.ubulk", 23.53% of original size. Compressed Size 163851 bytes, Original Size 696320 bytes. 
+LogPakFile: Added compressed file "Textures/Beyd_Avatar_Girl_WaistAcc_S0034_01_Tex_Diffuse_p_ncl1_1.uexp", 75.01% of original size. Compressed Size 2510 bytes, Original Size 3346 bytes. 
+LogPakFile: Added compressed file "Textures/body_leotard_nahida_hexie_png_ncl1_1.uasset", 58.18% of original size. Compressed Size 448 bytes, Original Size 770 bytes. 
+LogPakFile: Added compressed file "Textures/body_leotard_nahida_hexie_png_ncl1_1.ubulk", 6.06% of original size. Compressed Size 338593 bytes, Original Size 5586944 bytes. 
+LogPakFile: Added compressed file "Textures/body_leotard_nahida_hexie_png_ncl1_1.uexp", 41.27% of original size. Compressed Size 2528 bytes, Original Size 6126 bytes. 
+LogPakFile: Added compressed file "Textures/metal2_png_ncl1_1.uasset", 58.74% of original size. Compressed Size 430 bytes, Original Size 732 bytes. 
+LogPakFile: Added compressed file "Textures/metal2_png_ncl1_1.ubulk", 13.87% of original size. Compressed Size 5680 bytes, Original Size 40960 bytes. 
+LogPakFile: Added compressed file "Textures/metal2_png_ncl1_1.uexp", 28.77% of original size. Compressed Size 942 bytes, Original Size 3274 bytes. 
+LogPakFile: Added compressed file "Textures/png_2.uasset", 58.90% of original size. Compressed Size 417 bytes, Original Size 708 bytes. 
+LogPakFile: Added compressed file "Textures/png_2.ubulk", 24.07% of original size. Compressed Size 41406 bytes, Original Size 172032 bytes. 
+LogPakFile: Added compressed file "Textures/png_2.uexp", 55.26% of original size. Compressed Size 1829 bytes, Original Size 3310 bytes. 
+LogPakFile: Added compressed file "Textures/png_3_ncl1_1.uasset", 58.86% of original size. Compressed Size 425 bytes, Original Size 722 bytes. 
+LogPakFile: Added compressed file "Textures/png_3_ncl1_1.ubulk", 0.96% of original size. Compressed Size 53425 bytes, Original Size 5586944 bytes. 
+LogPakFile: Added compressed file "Textures/png_3_ncl1_1.uexp", 13.61% of original size. Compressed Size 834 bytes, Original Size 6126 bytes. 
+LogPakFile: Added compressed file "Textures/png_4_ncl1_1.uasset", 58.73% of original size. Compressed Size 424 bytes, Original Size 722 bytes. 
+LogPakFile: Added compressed file "Textures/png_4_ncl1_1.ubulk", 2.14% of original size. Compressed Size 7376 bytes, Original Size 344064 bytes. 
+LogPakFile: Added compressed file "Textures/png_4_ncl1_1.uexp", 13.13% of original size. Compressed Size 795 bytes, Original Size 6054 bytes. 
+LogPakFile: Added compressed file "Textures/png_5_ncl1_1.uasset", 58.86% of original size. Compressed Size 425 bytes, Original Size 722 bytes. 
+LogPakFile: Added compressed file "Textures/png_5_ncl1_1.ubulk", 30.77% of original size. Compressed Size 859546 bytes, Original Size 2793472 bytes. 
+LogPakFile: Added compressed file "Textures/png_5_ncl1_1.uexp", 81.76% of original size. Compressed Size 2765 bytes, Original Size 3382 bytes. 
+LogPakFile: Added compressed file "Textures/png_6.uasset", 59.18% of original size. Compressed Size 419 bytes, Original Size 708 bytes. 
+LogPakFile: Added compressed file "Textures/png_6.ubulk", 53.93% of original size. Compressed Size 1506489 bytes, Original Size 2793472 bytes. 
+LogPakFile: Added compressed file "Textures/png_6.uexp", 83.29% of original size. Compressed Size 2817 bytes, Original Size 3382 bytes. 
+LogPakFile: Added compressed file "Textures/png_7.uasset", 59.18% of original size. Compressed Size 419 bytes, Original Size 708 bytes. 
+LogPakFile: Added compressed file "Textures/png_7.ubulk", 51.41% of original size. Compressed Size 1436041 bytes, Original Size 2793472 bytes. 
+LogPakFile: Added compressed file "Textures/png_7.uexp", 83.44% of original size. Compressed Size 2822 bytes, Original Size 3382 bytes. 
+LogPakFile: Added compressed file "Textures/png_8.uasset", 59.32% of original size. Compressed Size 420 bytes, Original Size 708 bytes. 
+LogPakFile: Added compressed file "Textures/png_8.ubulk", 51.87% of original size. Compressed Size 1449051 bytes, Original Size 2793472 bytes. 
+LogPakFile: Added compressed file "Textures/png_8.uexp", 83.74% of original size. Compressed Size 2832 bytes, Original Size 3382 bytes. 
+LogPakFile: Added compressed file "Textures/sp_png_ncl1_1.uasset", 58.84% of original size. Compressed Size 426 bytes, Original Size 724 bytes. 
+LogPakFile: Added compressed file "Textures/sp_png_ncl1_1.ubulk", 10.79% of original size. Compressed Size 603041 bytes, Original Size 5586944 bytes. 
+LogPakFile: Added compressed file "Textures/sp_png_ncl1_1.uexp", 44.50% of original size. Compressed Size 2726 bytes, Original Size 6126 bytes. 
+LogPakFile: Added compressed file "Textures/T_mat_00.uasset", 58.08% of original size. Compressed Size 417 bytes, Original Size 718 bytes. 
+LogPakFile: Added compressed file "Textures/T_mat_00.ubulk", 14.32% of original size. Compressed Size 400160 bytes, Original Size 2793472 bytes. 
+LogPakFile: Added compressed file "Textures/T_mat_00.uexp", 53.31% of original size. Compressed Size 1803 bytes, Original Size 3382 bytes. 
+LogPakFile: Added compressed file "Textures/T_mat_02_ncl1_1.uasset", 58.93% of original size. Compressed Size 429 bytes, Original Size 728 bytes. 
+LogPakFile: Added compressed file "Textures/T_mat_02_ncl1_1.ubulk", 5.79% of original size. Compressed Size 323332 bytes, Original Size 5586944 bytes. 
+LogPakFile: Added compressed file "Textures/T_mat_02_ncl1_1.uexp", 15.64% of original size. Compressed Size 958 bytes, Original Size 6126 bytes. 
+LogPakFile: Added compressed file "Textures/T_mat_04_ncl1_1.uasset", 58.93% of original size. Compressed Size 429 bytes, Original Size 728 bytes. 
+LogPakFile: Added compressed file "Textures/T_mat_04_ncl1_1.ubulk", 8.91% of original size. Compressed Size 30648 bytes, Original Size 344064 bytes. 
+LogPakFile: Added compressed file "Textures/T_mat_04_ncl1_1.uexp", 8.64% of original size. Compressed Size 523 bytes, Original Size 6054 bytes. 
+LogPakFile: Added compressed file "Textures/T_mat_05_ncl1_1.uasset", 58.65% of original size. Compressed Size 427 bytes, Original Size 728 bytes. 
+LogPakFile: Added compressed file "Textures/T_mat_05_ncl1_1.ubulk", 16.34% of original size. Compressed Size 56211 bytes, Original Size 344064 bytes. 
+LogPakFile: Added compressed file "Textures/T_mat_05_ncl1_1.uexp", 32.82% of original size. Compressed Size 1987 bytes, Original Size 6054 bytes. 
+LogPakFile: Added compressed file "Textures/T_mat_06_ncl1_1.uasset", 58.93% of original size. Compressed Size 429 bytes, Original Size 728 bytes. 
+LogPakFile: Added compressed file "Textures/T_mat_06_ncl1_1.ubulk", 19.13% of original size. Compressed Size 65822 bytes, Original Size 344064 bytes. 
+LogPakFile: Added compressed file "Textures/T_mat_06_ncl1_1.uexp", 38.29% of original size. Compressed Size 2318 bytes, Original Size 6054 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_00.uasset", 58.61% of original size. Compressed Size 422 bytes, Original Size 720 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_00.ubulk", 42.16% of original size. Compressed Size 4714128 bytes, Original Size 11182080 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_00.uexp", 69.40% of original size. Compressed Size 2397 bytes, Original Size 3454 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_00.uptnl", 33.44% of original size. Compressed Size 11221829 bytes, Original Size 33554432 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_01.uasset", 58.61% of original size. Compressed Size 422 bytes, Original Size 720 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_01.ubulk", 20.65% of original size. Compressed Size 576736 bytes, Original Size 2793472 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_01.uexp", 62.06% of original size. Compressed Size 2099 bytes, Original Size 3382 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_02.uasset", 58.75% of original size. Compressed Size 423 bytes, Original Size 720 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_02.ubulk", 29.57% of original size. Compressed Size 826166 bytes, Original Size 2793472 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_02.uexp", 65.29% of original size. Compressed Size 2208 bytes, Original Size 3382 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_03.uasset", 58.75% of original size. Compressed Size 423 bytes, Original Size 720 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_03.ubulk", 25.40% of original size. Compressed Size 5679585 bytes, Original Size 22364160 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_03.uexp", 53.21% of original size. Compressed Size 3298 bytes, Original Size 6198 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_03.uptnl", 19.20% of original size. Compressed Size 12885799 bytes, Original Size 67108864 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_04.uasset", 58.61% of original size. Compressed Size 422 bytes, Original Size 720 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_04.ubulk", 42.24% of original size. Compressed Size 4722857 bytes, Original Size 11182080 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_04.uexp", 70.38% of original size. Compressed Size 2431 bytes, Original Size 3454 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_04.uptnl", 34.12% of original size. Compressed Size 11450321 bytes, Original Size 33554432 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_05.uasset", 58.75% of original size. Compressed Size 423 bytes, Original Size 720 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_05.ubulk", 36.78% of original size. Compressed Size 8224459 bytes, Original Size 22364160 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_05.uexp", 61.20% of original size. Compressed Size 3793 bytes, Original Size 6198 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_05.uptnl", 25.77% of original size. Compressed Size 17292268 bytes, Original Size 67108864 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_06.uasset", 58.47% of original size. Compressed Size 421 bytes, Original Size 720 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_06.ubulk", 41.16% of original size. Compressed Size 4602042 bytes, Original Size 11182080 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_06.uexp", 69.72% of original size. Compressed Size 2408 bytes, Original Size 3454 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_06.uptnl", 33.28% of original size. Compressed Size 11168518 bytes, Original Size 33554432 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_07.uasset", 58.61% of original size. Compressed Size 422 bytes, Original Size 720 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_07.ubulk", 0.20% of original size. Compressed Size 340 bytes, Original Size 172032 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_07.uexp", 6.62% of original size. Compressed Size 219 bytes, Original Size 3310 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_08.uasset", 58.61% of original size. Compressed Size 422 bytes, Original Size 720 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_08.ubulk", 0.20% of original size. Compressed Size 340 bytes, Original Size 172032 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_08.uexp", 6.62% of original size. Compressed Size 219 bytes, Original Size 3310 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_09.uasset", 58.75% of original size. Compressed Size 423 bytes, Original Size 720 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_09.ubulk", 31.47% of original size. Compressed Size 1758208 bytes, Original Size 5586944 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_09.uexp", 56.28% of original size. Compressed Size 3448 bytes, Original Size 6126 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_10.uasset", 58.96% of original size. Compressed Size 421 bytes, Original Size 714 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_10.ubulk", 29.97% of original size. Compressed Size 1674396 bytes, Original Size 5586944 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_10.uexp", 46.74% of original size. Compressed Size 2863 bytes, Original Size 6126 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_11.uasset", 59.24% of original size. Compressed Size 423 bytes, Original Size 714 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_11.ubulk", 0.20% of original size. Compressed Size 340 bytes, Original Size 172032 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_11.uexp", 6.62% of original size. Compressed Size 219 bytes, Original Size 3310 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_12.uasset", 58.82% of original size. Compressed Size 420 bytes, Original Size 714 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_12.ubulk", 0.20% of original size. Compressed Size 340 bytes, Original Size 172032 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_12.uexp", 6.59% of original size. Compressed Size 218 bytes, Original Size 3310 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_13.uasset", 58.96% of original size. Compressed Size 421 bytes, Original Size 714 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_13.ubulk", 0.20% of original size. Compressed Size 340 bytes, Original Size 172032 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_13.uexp", 6.62% of original size. Compressed Size 219 bytes, Original Size 3310 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_14.uasset", 58.96% of original size. Compressed Size 421 bytes, Original Size 714 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_14.ubulk", 0.20% of original size. Compressed Size 346 bytes, Original Size 172032 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_14.uexp", 6.62% of original size. Compressed Size 219 bytes, Original Size 3310 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_15.uasset", 59.24% of original size. Compressed Size 423 bytes, Original Size 714 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_15.ubulk", 0.20% of original size. Compressed Size 340 bytes, Original Size 172032 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_15.uexp", 6.62% of original size. Compressed Size 219 bytes, Original Size 3310 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_16.uasset", 59.24% of original size. Compressed Size 423 bytes, Original Size 714 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_16.ubulk", 0.20% of original size. Compressed Size 340 bytes, Original Size 172032 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_16.uexp", 6.62% of original size. Compressed Size 219 bytes, Original Size 3310 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_17.uasset", 59.24% of original size. Compressed Size 423 bytes, Original Size 714 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_17.ubulk", 0.20% of original size. Compressed Size 340 bytes, Original Size 172032 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_17.uexp", 6.62% of original size. Compressed Size 219 bytes, Original Size 3310 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_18.uasset", 59.24% of original size. Compressed Size 423 bytes, Original Size 714 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_18.ubulk", 0.20% of original size. Compressed Size 340 bytes, Original Size 172032 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_18.uexp", 6.62% of original size. Compressed Size 219 bytes, Original Size 3310 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_19.uasset", 59.10% of original size. Compressed Size 422 bytes, Original Size 714 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_19.ubulk", 0.20% of original size. Compressed Size 340 bytes, Original Size 172032 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_19.uexp", 6.59% of original size. Compressed Size 218 bytes, Original Size 3310 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_20.uasset", 59.10% of original size. Compressed Size 422 bytes, Original Size 714 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_20.ubulk", 36.86% of original size. Compressed Size 31708 bytes, Original Size 86016 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_20.uexp", 65.79% of original size. Compressed Size 1283 bytes, Original Size 1950 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_21.uasset", 59.24% of original size. Compressed Size 423 bytes, Original Size 714 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_21.ubulk", 19.13% of original size. Compressed Size 7836 bytes, Original Size 40960 bytes. 
+LogPakFile: Added compressed file "Textures/T_slot_21.uexp", 45.66% of original size. Compressed Size 1495 bytes, Original Size 3274 bytes. 
+LogPakFile: Added compressed file "Textures/T_veil_alpha.uasset", 58.40% of original size. Compressed Size 424 bytes, Original Size 726 bytes. 
+LogPakFile: Added compressed file "Textures/T_veil_alpha.ubulk", 0.19% of original size. Compressed Size 5211 bytes, Original Size 2793472 bytes. 
+LogPakFile: Added compressed file "Textures/T_veil_alpha.uexp", 6.89% of original size. Compressed Size 233 bytes, Original Size 3382 bytes. 
+LogPakFile: Added compressed file "Textures/T_veil_hidden.uasset", 58.65% of original size. Compressed Size 427 bytes, Original Size 728 bytes. 
+LogPakFile: Added compressed file "Textures/T_veil_hidden.ubulk", 0.24% of original size. Compressed Size 836 bytes, Original Size 344064 bytes. 
+LogPakFile: Added compressed file "Textures/T_veil_hidden.uexp", 4.05% of original size. Compressed Size 245 bytes, Original Size 6054 bytes. 
+LogPakFile:Display: Added 299 files, 116661767 bytes total, time 11.77s.
