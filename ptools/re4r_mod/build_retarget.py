@@ -1,8 +1,21 @@
-"""PMX 原权重按骨头位置对到里昂主骨架，出弯腰图。"""
-import bpy, os, sys, json, collections, math
+"""用 PMX 替换里昂身体。在 Blender 里跑这一个文件：绑骨架、缩身高、转肘、摆指骨、把手送向枪，并写出网格和 cha000.skeleton.5。
+
+不传参数时用下面的菲谢尔默认路径。传参仍是：
+blender --background --python build_retarget.py -- donor.mesh pmx out.mesh manifest.json rest.png
+"""
+import bpy, os, sys, json, collections, math, shutil, subprocess
 from mathutils import Matrix, Quaternion, Vector
 
-DONOR, PMX, OUT, MANIFEST, PNG = sys.argv[sys.argv.index("--") + 1:]
+DEFAULTS = [
+    r"E:\mod_make\RE4_Fischl\guide_run\DuskJianghu\natives\STM\_Chainsaw\Character\ch\cha0\cha000\00\cha000_00.mesh.221108797",
+    r"E:\edge下载\【菲谢尔皮肤】_by_原神_66d10db47c0a7ba5b3c4109f23999b9f\菲谢尔.pmx",
+    r"E:\mod_make\RE4_Fischl\guide_run\out\cha000_00.mesh.221108797",
+    r"E:\mod_make\RE4_Fischl\guide_run\manifest.json",
+    r"E:\mod_make\RE4_Fischl\guide_run\out\rest.png",
+]
+DONOR, PMX, OUT, MANIFEST, PNG = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else DEFAULTS
+SKEL_SRC = r"E:\mod_make\RE4_Fischl\guide_run\DuskJianghu\natives\STM\_Chainsaw\Character\ch\cha0\cha000.skeleton.5"
+GAME_CHA = r"G:\SteamLibrary\steamapps\common\RESIDENT EVIL 4  BIOHAZARD RE4\natives\STM\_Chainsaw\Character\ch\cha0"
 TARGET_H = 1.55
 CORE = {
     "Hip", "Spine_0", "Spine_1", "Spine_2", "Neck_0", "Neck_1", "Head",
@@ -61,7 +74,7 @@ def match_bone(name):
     side = side_of(name)
     if "hair" in low or "髪" in name:
         return "Head"
-    if "sleeve" in low:
+    if "sleeve" in low or "肩C" in name or "肩Ｃ" in name:
         return (side or "L_") + "UpperArm"
     if "wing" in low:
         return "Spine_2"
@@ -281,34 +294,11 @@ def align_arm(side):
         co = char.data.vertices[i].co
         char.data.vertices[i].co = pivot + (co - pivot) * reach
 
-def upright_torso():
-    hip = arm.matrix_world @ arm.data.bones["Hip"].head_local
-    head_b = arm.matrix_world @ arm.data.bones["Head"].head_local
-    skull = [v.co.copy() for v in char.data.vertices if v.co.z > head_b.z - 0.1]
-    if len(skull) < 40:
-        print("UPRIGHT_SKIP", len(skull))
-        return
-    cent = sum(skull, Vector()) / len(skull)
-    vdir = cent - hip
-    bdir = head_b - hip
-    # 正 X 旋转会把身体再往前送，所以用相反的角把头收回头骨上。
-    delta = math.atan2(vdir.y, vdir.z) - math.atan2(bdir.y, bdir.z)
-    print(f"UPRIGHT deg {delta*57.3:.1f} skull_y {cent.y:.3f} bone_y {head_b.y:.3f}")
-    if abs(delta) < 0.02:
-        return
-    for vert in char.data.vertices:
-        t = max(0.0, min(1.0, (vert.co.z - (hip.z - 0.02)) / 0.32))
-        if t <= 0.0:
-            continue
-        rot = Matrix.Rotation(delta * t, 4, "X")
-        vert.co = hip + rot @ (vert.co - hip)
-    skull = [v.co for v in char.data.vertices if v.co.z > head_b.z - 0.15]
-    if skull:
-        cent = sum(skull, Vector()) / len(skull)
-        print(f"UPRIGHT_AFTER skull {cent.x:.3f} {cent.y:.3f} {cent.z:.3f}")
+FIT_K = 1.0
 
 def fit_to_skeleton():
-    """骨架保持原大。把网格放大到头、脚贴住骨头，再把身体收到骨头的前后位置。"""
+    """先把头脚贴到骨头上，记下拉长倍数。后面网格和外部骨架按同一个倍数缩回去。"""
+    global FIT_K
     def cent(pred):
         pts = [v.co.copy() for v in char.data.vertices if pred(dominant_name(v))]
         if len(pts) < 30:
@@ -328,6 +318,7 @@ def fit_to_skeleton():
     mesh_span = max(0.2, head_c.z - foot_z)
     bone_span = max(0.2, head_b.z - foot_b.z)
     scale = bone_span / mesh_span
+    FIT_K = scale
     for v in char.data.vertices:
         v.co.x *= scale
         v.co.y *= scale
@@ -355,78 +346,15 @@ def fit_to_skeleton():
     hip_c = cent(lambda n: n == "Hip")
     print(f"FIT scale {scale:.3f} arm {tuple(round(x, 3) for x in arm.scale)} head {head_c.y:.3f},{head_c.z:.3f} bone {head_b.y:.3f},{head_b.z:.3f} hip {hip_c.y:.3f},{hip_c.z:.3f} bone {hip_b.y:.3f},{hip_b.z:.3f}")
 
-def tuck_chest():
-    spines = []
-    for name in ("Spine_0", "Spine_1", "Spine_2"):
-        p = arm.matrix_world @ arm.data.bones[name].head_local
-        spines.append((p.z, p.y))
-    n = 0
-    for vert in char.data.vertices:
-        if dominant_name(vert) not in ("Spine_0", "Spine_1", "Spine_2"):
-            continue
-        target = min(spines, key=lambda s: abs(s[0] - vert.co.z))[1]
-        vert.co.y += (target - vert.co.y) * 0.6
-        n += 1
-    print("TUCK", n)
-
 def bone_pos(name, tail=False):
     b = arm.data.bones[name]
     return arm.matrix_world @ (b.tail_local if tail else b.head_local)
-
-def dist_seg(p, a, b):
-    ab = b - a
-    denom = ab.length_squared
-    t = 0.0 if denom < 1e-8 else max(0.0, min(1.0, (p - a).dot(ab) / denom))
-    return (p - (a + ab * t)).length, t
 
 def dominant_name(v):
     if not v.groups:
         return "Hip"
     g = max(v.groups, key=lambda x: x.weight)
     return char.vertex_groups[g.group].name
-
-def bring_level():
-    chest = [v.co.y for v in char.data.vertices if dominant_name(v) in ("Spine_0", "Spine_1", "Spine_2")]
-    if len(chest) < 40:
-        print("LEVEL_SKIP")
-        return
-    chest.sort()
-    target = chest[len(chest) // 2]
-
-    def is_arm(name):
-        return any(k in name for k in ("Shoulder", "UpperArm", "Forearm", "Hand", "Thumb", "Index", "Middle", "Ring", "Pinky"))
-
-    def is_head(name):
-        return name in ("Head", "Neck_0", "Neck_1")
-
-    for label, pred in (("HEAD", is_head),):
-        idxs = [v.index for v in char.data.vertices if pred(dominant_name(v))]
-        if len(idxs) < 30:
-            continue
-        py = sum(char.data.vertices[i].co.y for i in idxs) / len(idxs)
-        if py <= target + 0.012:
-            print(f"LEVEL {label} y {py:.3f} chest {target:.3f}")
-            continue
-        dy = target - py
-        for i in idxs:
-            char.data.vertices[i].co.y += dy
-        print(f"LEVEL {label} dy {dy:.3f} from {py:.3f} chest {target:.3f}")
-    # 肩膀留在原处，只把手臂外侧收到胸口这一层，避免肩窝断开。
-    for side in ("L_", "R_"):
-        pivot = arm.matrix_world @ arm.data.bones[f"{side}UpperArm"].head_local
-        idxs = [v.index for v in char.data.vertices if is_arm(dominant_name(v)) and dominant_name(v).startswith(side)]
-        if len(idxs) < 30:
-            continue
-        py = sum(char.data.vertices[i].co.y for i in idxs) / len(idxs)
-        if py <= target + 0.012:
-            print(f"LEVEL {side} y {py:.3f}")
-            continue
-        dy = target - py
-        for i in idxs:
-            co = char.data.vertices[i].co
-            reach = min(1.0, max(0.0, (co - pivot).length / 0.25))
-            co.y += dy * reach
-        print(f"LEVEL {side} dy {dy:.3f} from {py:.3f}")
 
 fit_to_skeleton()
 align_arm("L_")
@@ -453,11 +381,8 @@ def shrink_applied(target_h=1.62):
     print(f"SHRINK k {k:.4f} arm {tuple(round(x, 3) for x in arm.scale)} head {head.z:.3f} mesh_h {top:.3f}")
     return k
 
-# 不要再把骨架缩到 1.62。网格已经贴在原骨架上，再缩会和外部 cha000.skeleton.5 对不上，游戏里整个人被拉长。
 SHRINK_K = 1.0
-print("SHRINK skipped k 1.0 arm", tuple(round(x, 3) for x in arm.scale))
-HAND_SCALES = {}
-ELBOW_DEG = {}
+SEATED_BONES = []
 
 def rotate_elbow(side):
     """绕肘关节转动前臂骨，让手掌骨落到模型手掌上。不改手部顶点。"""
@@ -476,7 +401,6 @@ def rotate_elbow(side):
         return
     quat = cur.rotation_difference(dst)
     deg = quat.angle * 57.2958
-    ELBOW_DEG[side] = deg
     print(f"ELBOW {side} deg {deg:.2f} gap {(hand - palm).length:.4f}")
     if deg < 0.4:
         return
@@ -501,64 +425,142 @@ def rotate_elbow(side):
     bpy.context.view_layer.update()
     print(f"ELBOW {side} after {(bone_pos(hand_name) - palm).length:.4f}")
 
-# 前臂旋转必须同时写进外部骨架。上次换算和编辑角对不上，脚本会跳过写入，所以这里不再改骨骼。
-# rotate_elbow("L_")
-# rotate_elbow("R_")
+# 手枪挂在 Hand_end → Wep 上，跟着前臂一起转。先把掌骨转到掌心，枪才会落进手里。
 
-def fit_hand_bones(side):
-    """不移动手部顶点。手腕骨留在前臂末端，整条手指骨从手腕一起缩短到模型指尖。"""
-    tip_name = f"{side}MiddleF3"
-    if tip_name not in arm.data.bones:
-        print("HAND_NOTIP", side)
-        HAND_SCALES[side] = 1.0
-        return
-    origin = bone_pos(f"{side}Hand")
-    bone_tip = bone_pos(tip_name)
-    tip_ids = [v.index for v in char.data.vertices if dominant_name(v) == tip_name]
-    if len(tip_ids) < 8:
-        print("HAND_SKIP", side, len(tip_ids))
-        HAND_SCALES[side] = 1.0
-        return
-    tip = sum((char.data.vertices[i].co for i in tip_ids), Vector()) / len(tip_ids)
-    bone_len = (bone_tip - origin).length
-    mesh_len = (tip - origin).length
-    s = min(1.0, mesh_len / max(1e-4, bone_len))
-    HAND_SCALES[side] = s
-    print(f"HAND {side} bone {bone_len:.3f} mesh {mesh_len:.3f} scale {s:.3f}")
-    if s > 0.98:
-        return
+def finger_centroid(name):
+    """丢掉离中位太远的权重，避免手套把指骨拉走。"""
+    pts = [v.co.copy() for v in char.data.vertices if dominant_name(v) == name]
+    if len(pts) < 8:
+        return None
+    xs = sorted(p.x for p in pts)
+    ys = sorted(p.y for p in pts)
+    zs = sorted(p.z for p in pts)
+    mid = len(pts) // 2
+    center = Vector((xs[mid], ys[mid], zs[mid]))
+    near = [p for p in pts if (p - center).length < 0.04]
+    use = near if len(near) >= 8 else pts
+    return sum(use, Vector()) / len(use)
+
+def seat_finger(names):
+    """不挪顶点，也不改指骨朝向。只把骨节平移到模型上，弯曲轴仍是游戏原来的。"""
+    cents = []
+    for name in names:
+        if name not in arm.data.bones:
+            print("FINGER_MISSING", name)
+            return
+        cen = finger_centroid(name)
+        if cen is None:
+            print("FINGER_SKIP", name)
+            return
+        cents.append(arm.matrix_world.inverted() @ char.matrix_world @ cen)
     bpy.context.view_layer.objects.active = arm
     arm.select_set(True)
     bpy.ops.object.mode_set(mode="EDIT")
-    hand = arm.data.edit_bones[f"{side}Hand"]
-    origin_e = hand.head.copy()
-    stack = list(hand.children)
+    eb = arm.data.edit_bones
+    for name in names:
+        eb[name].use_connect = False
+    orig = [eb[n].head.copy() for n in names]
+    dirs = []
+    for i in range(len(names) - 1):
+        step = orig[i + 1] - orig[i]
+        dirs.append(step.normalized() if step.length > 1e-5 else Vector((1.0, 0.0, 0.0)))
+    dirs.append(dirs[-1])
+    old_tip = orig[-1].copy()
+    for i, name in enumerate(names):
+        bone = eb[name]
+        if i + 1 < len(cents):
+            mesh_step = cents[i + 1] - cents[i]
+        else:
+            mesh_step = cents[i] - cents[i - 1]
+        along = dirs[i]
+        if mesh_step.length > 1e-5 and along.angle(mesh_step) < 0.6:
+            target = cents[i] - along * (mesh_step.length * 0.5)
+        else:
+            target = cents[i]
+        delta = target - bone.head
+        bone.head += delta
+        bone.tail += delta
+    delta = eb[names[-1]].head - old_tip
+    stack = list(eb[names[-1]].children)
     while stack:
         bone = stack.pop()
+        if bone.name in names:
+            continue
         bone.use_connect = False
-        bone.head = origin_e + (bone.head - origin_e) * s
-        bone.tail = origin_e + (bone.tail - origin_e) * s
+        bone.head += delta
+        bone.tail += delta
         stack.extend(list(bone.children))
-    hand.tail = origin_e + (hand.tail - origin_e) * s
     bpy.ops.object.mode_set(mode="OBJECT")
     bpy.context.view_layer.update()
-    print(f"HAND {side} tip {bone_pos(tip_name).length:.3f} from_hand {(bone_pos(tip_name) - bone_pos(side + 'Hand')).length:.3f}")
+    SEATED_BONES.extend(names)
+    gap = (bone_pos(names[0]) - (char.matrix_world @ finger_centroid(names[0]))).length
+    print(f"FINGER {names[0]} root_gap {gap:.4f}")
 
-# 手指缩短同样要写进外部骨架。上面的前臂写入不可靠，这里也不改骨骼。
-# fit_hand_bones("L_")
-# fit_hand_bones("R_")
+def seat_hands():
+    for side in ("L_", "R_"):
+        chains = [
+            [f"{side}Thumb{i}" for i in (1, 2, 3)],
+            [f"{side}IndexF{i}" for i in (1, 2, 3)],
+            [f"{side}MiddleF{i}" for i in (1, 2, 3)],
+            [f"{side}RingF{i}" for i in (1, 2, 3)],
+            [f"{side}PinkyF{i}" for i in (1, 2, 3)],
+        ]
+        for names in chains:
+            seat_finger(names)
 
-def exported_local_rotation(name):
-    data = arm.data.copy()
-    data.transform(Matrix.Rotation(math.radians(-90.0), 4, "X") @ arm.matrix_world)
-    bone = data.bones[name]
-    parent = data.bones[bone.parent.name]
-    mat = parent.matrix_local.inverted() @ bone.matrix_local
-    rot = mat.decompose()[1]
-    bpy.data.armatures.remove(data)
-    return (rot.x, rot.y, rot.z, rot.w)
+rotate_elbow("L_")
+rotate_elbow("R_")
+seat_hands()
+SEATED_BONES.extend(["L_Forearm", "R_Forearm"])
+# 网格已被拉到里昂身高。顶点、网格骨架、外部骨架用同一个倍数缩回，游戏才不会再拉长。
+if FIT_K > 1.01:
+    zs_now = [v.co.z for v in char.data.vertices]
+    current_h = max(zs_now) - min(zs_now)
+    SHRINK_K = shrink_applied(current_h / FIT_K)
+else:
+    print("SHRINK skipped fit", round(FIT_K, 4))
 
-FOREARM_ROT = {name: exported_local_rotation(name) for name in ("L_Forearm", "R_Forearm")}
+# 握枪动作会写死 Wep 的位移，改武器骨游戏里不动。把手和手指沿枪的方向送出 5cm。
+GUN_REACH = {
+    "L_": Vector((0.0445, -0.0051, -0.0223)),
+    "R_": Vector((-0.0440, -0.0050, -0.0231)),
+}
+
+def reach_for_gun():
+    held = ("Hand", "Thumb", "Index", "Middle", "Ring", "Pinky")
+    for side, delta in GUN_REACH.items():
+        elbow = bone_pos(side + "Forearm")
+        wrist = bone_pos(side + "Hand")
+        axis = wrist - elbow
+        denom = axis.length_squared or 1.0
+        n_hand = n_arm = 0
+        for v in char.data.vertices:
+            name = dominant_name(v)
+            if not name.startswith(side):
+                continue
+            if any(k in name for k in held):
+                v.co += delta
+                n_hand += 1
+            elif "Forearm" in name:
+                t = max(0.0, min(1.0, (v.co - elbow).dot(axis) / denom))
+                v.co += delta * t
+                n_arm += 1
+        bpy.context.view_layer.objects.active = arm
+        arm.select_set(True)
+        bpy.ops.object.mode_set(mode="EDIT")
+        local_delta = arm.matrix_world.inverted().to_3x3() @ delta
+        for bone in arm.data.edit_bones:
+            if not bone.name.startswith(side):
+                continue
+            if not any(k in bone.name for k in ("Thumb", "Index", "Middle", "Ring", "Pinky")):
+                continue
+            bone.head += local_delta
+            bone.tail += local_delta
+        bpy.ops.object.mode_set(mode="OBJECT")
+        bpy.context.view_layer.update()
+        print(f"GUN_REACH {side} hand {n_hand} forearm {n_arm}")
+
+reach_for_gun()
 
 def set_only(v, name):
     set_blend(v, [(name, 1.0)])
@@ -571,60 +573,6 @@ def set_blend(v, pairs):
         vg = char.vertex_groups.get(name) or char.vertex_groups.new(name=name)
         vg.add([v.index], w / tot, "REPLACE")
 
-n0 = bone_pos("Neck_0")
-n1 = bone_pos("Neck_1")
-hd = bone_pos("Head")
-sp2 = bone_pos("Spine_2")
-hip_p = bone_pos("Hip")
-moved_neck = collections.Counter()
-for v in char.data.vertices:
-    domn = dominant_name(v)
-    if True or domn not in ("Head", "Neck_0", "Neck_1"):
-        continue
-    p = v.co
-    d, t = dist_seg(p, sp2, hd)
-    axis = sp2.lerp(hd, t)
-    # 脑后头发留在头上。脖子和喉部收到胸椎，避免绕着贴在下颌的颈骨甩出去。
-    if p.y - axis.y > 0.06:
-        continue
-    if d > 0.045 or p.z > hd.z - 0.15:
-        continue
-    set_only(v, "Spine_2")
-    moved_neck["Spine_2"] += 1
-print("NECK_FIX", dict(moved_neck), "sp2", tuple(round(x, 3) for x in sp2), "n0", tuple(round(x, 3) for x in n0), "head", tuple(round(x, 3) for x in hd))
-
-legs = []
-for side in ("L_", "R_"):
-    chain = [
-        bone_pos(side + "Thigh"), bone_pos(side + "Shin"),
-        bone_pos(side + "Foot"), bone_pos(side + "Toe"), bone_pos(side + "Toe", tail=True),
-    ]
-    names = [side + "Thigh", side + "Shin", side + "Foot", side + "Toe"]
-    legs.append((chain, names))
-moved_leg = 0
-for v in char.data.vertices:
-    p = v.co
-    if True:
-        continue
-    domn = dominant_name(v)
-    if domn not in ("Hip", "Spine_0", "Spine_1"):
-        continue
-    best = None
-    for chain, names in legs:
-        for i, name in enumerate(names):
-            d, _t = dist_seg(p, chain[i], chain[i + 1])
-            if p.z < 0.2 and (name.endswith("Foot") or name.endswith("Toe")):
-                rad = 0.12
-            elif name.endswith("Foot") or name.endswith("Toe"):
-                rad = 0.09
-            else:
-                rad = 0.045
-            if best is None or d < best[0]:
-                best = (d, name, rad)
-    if best and best[0] < best[2]:
-        set_only(v, best[1])
-        moved_leg += 1
-print("LEG_FIX", moved_leg, "hip", tuple(round(x, 3) for x in hip_p))
 moved_boot = 0
 for v in char.data.vertices:
     p = v.co
@@ -642,6 +590,8 @@ for v in char.data.vertices:
 print("BOOT_FIX", moved_boot)
 dom2 = collections.Counter(dominant_name(v) for v in char.data.vertices)
 print("DOMINANT2", dom2.most_common(14))
+arm_w = {n: c for n, c in sorted(dom2.items()) if n[:2] in ("L_", "R_") and any(k in n for k in ("Shoulder", "Arm", "Hand", "Thumb", "Index", "Middle", "Ring", "Pinky"))}
+print("ARM_WEIGHTS", arm_w)
 
 def render_pose(path, poses, view="front"):
     probe = char.copy()
@@ -968,11 +918,10 @@ if eye_srcs:
     tool.color_adjust_enabled = False
     print("EYE_TEX", bpy.ops.mt.tex_convert_dialog("EXEC_DEFAULT"), os.path.getsize(tex_out) if os.path.isfile(tex_out) else 0)
 
-import shutil
-skel_src = r"E:\mod_make\RE4_Fischl\extract\RE4_EXTRACT\re_chunk_000\natives\STM\_Chainsaw\Character\ch\cha0\cha000.skeleton.5"
+skel_src = SKEL_SRC
 skel_orig = os.path.join(os.path.dirname(OUT), "cha000.skeleton.5.original")
 skel_out = os.path.join(os.path.dirname(OUT), "cha000.skeleton.5")
-if not os.path.isfile(skel_orig):
+if (not os.path.isfile(skel_orig)) or os.path.getsize(skel_orig) != os.path.getsize(skel_src):
     shutil.copy2(skel_src, skel_orig)
 sys.path.append(r"C:\Users\Administrator\AppData\Roaming\Blender Foundation\Blender\4.5\scripts\addons\RE-Mesh-Editor-main")
 from modules.fbxskel.file_re_fbxskel import readFBXSkel, writeFBXSkel
@@ -980,35 +929,46 @@ skel = readFBXSkel(skel_orig)
 for bone in skel.boneEntryList:
     bone.translation = tuple(c * SHRINK_K for c in bone.translation)
 
-def hand_side(bone):
-    idx = bone.parentIndex
-    seen = set()
-    while 0 <= idx < len(skel.boneEntryList) and idx not in seen:
-        seen.add(idx)
-        name = skel.boneEntryList[idx].boneName
-        if name in ("L_Hand", "R_Hand"):
-            return name[:2]
-        idx = skel.boneEntryList[idx].parentIndex
-    return ""
+def seated_locals(names):
+    """网格骨架已经是缩过身、指骨也坐进模型之后的姿态，换回游戏骨架的局部平移和旋转。"""
+    data = arm.data.copy()
+    data.transform(Matrix.Rotation(math.radians(-90.0), 4, "X") @ arm.matrix_world)
+    out = {}
+    for name in names:
+        if name not in data.bones:
+            continue
+        bone = data.bones[name]
+        parent = data.bones[bone.parent.name] if bone.parent else None
+        mat = (parent.matrix_local.inverted() @ bone.matrix_local) if parent else bone.matrix_local
+        loc, rot, _scale = mat.decompose()
+        out[name] = (tuple(loc), (rot.x, rot.y, rot.z, rot.w))
+    bpy.data.armatures.remove(data)
+    return out
 
+seated = seated_locals(SEATED_BONES)
 for bone in skel.boneEntryList:
-    side = hand_side(bone)
-    scale = HAND_SCALES.get(side, 1.0)
-    if side and scale < 0.999:
-        bone.translation = tuple(c * scale for c in bone.translation)
-for bone in skel.boneEntryList:
-    if bone.boneName not in FOREARM_ROT:
+    if bone.boneName not in seated:
         continue
-    old = Quaternion((bone.rotation[3], bone.rotation[0], bone.rotation[1], bone.rotation[2]))
-    new = FOREARM_ROT[bone.boneName]
-    nxt = Quaternion((new[3], new[0], new[1], new[2]))
-    delta = old.rotation_difference(nxt).angle * 57.2958
-    expect = ELBOW_DEG.get(bone.boneName[:2], 0.0)
-    print(f"ELBOW_ROT {bone.boneName} delta {delta:.2f} expect {expect:.2f}")
-    if abs(delta - expect) > 12.0 and abs((180.0 - delta) - expect) > 12.0:
-        print("ELBOW_ROT_SKIP", bone.boneName)
-        continue
-    bone.rotation = new
+    loc, rot = seated[bone.boneName]
+    bone.translation = loc
+    bone.rotation = rot
+    print(f"SEAT_SKEL {bone.boneName} {tuple(round(c, 4) for c in loc)}")
 writeFBXSkel(skel, skel_out)
 hip = next(b for b in skel.boneEntryList if b.boneName == "Hip")
 print("SKEL", os.path.getsize(skel_out), "k", round(SHRINK_K, 4), "Hip", tuple(round(c, 4) for c in hip.translation))
+
+def install_loose():
+    """游戏没开时，把身体网格装进四套默认服装，并换上这份骨架。不改 mdf。"""
+    probe = subprocess.run(["tasklist", "/FI", "IMAGENAME eq re4.exe"], capture_output=True, text=True)
+    if "re4.exe" in (probe.stdout or "").lower():
+        print("INSTALL_SKIP re4 is running")
+        return
+    for n in range(4):
+        slot = os.path.join(GAME_CHA, f"cha00{n}", "00", f"cha00{n}_00.mesh.221108797")
+        os.makedirs(os.path.dirname(slot), exist_ok=True)
+        shutil.copy2(OUT, slot)
+    skel_dest = os.path.join(GAME_CHA, "cha000.skeleton.5")
+    shutil.copy2(skel_out, skel_dest)
+    print("INSTALL", os.path.getsize(OUT), os.path.getsize(skel_dest))
+
+install_loose()

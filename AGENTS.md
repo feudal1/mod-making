@@ -6,7 +6,7 @@ re4r_mod / mhw_mod / endfield_mod / blender_skill / blender_server / ue_skill / 
 
 ## 生化危机 4 重制版角色 mod
 
-- 用户说的 **生化危机 4 / RE4R / 奥黛塔 mod** = 用 MMD PMX 替换里昂。操作细则、路径、材质合同和已踩过的坑见 **`RE4R_MOD_GUIDE.md`**。制作脚本在 `ptools/re4r_mod/`（入口 `build_retarget.py`）。动手前先读指南。不要重写 mdf，不要把网格骨架再缩一次。
+- 用户说的 **生化危机 4 / RE4R** = 用 MMD PMX 替换里昂。细则见 **`RE4R_MOD_GUIDE.md`**。只跑 `ptools/re4r_mod/build_retarget.py` 这一个文件（网格和 `cha000.skeleton.5` 一起写）。不要重写 mdf。不要只缩网格骨架、不缩外部骨架。
 
 ## 求生之路 2 角色 mod
 
