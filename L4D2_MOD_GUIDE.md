@@ -1,0 +1,102 @@
+# 求生之路 2：成品 mod 移植 / PMX 换人指南（给 AI）
+
+美咲（DOAXVV，3DM 下载的 bill.vpk 成品 mod）替换 Nick 这条线已经走通。以后做 L4D2 角色替换，
+按本文做，不要从「找 studiomdl / 猜 Crowbar 命令行 / PMX 重绑」重新试。
+事实来源是仓库 `ptools/l4d2_mod/`：`port_body.py`（SMD→SMD 绑定迁移）、`crowbar_decompile.py`
+（pywinauto 驱动 Crowbar 界面）、`build_misaki_nick.py`（本次装机驱动，路径是机器本地的，改常量复用）。
+仓库里另有 `build.py`（另一台机器的 PMX→Rochelle 流程），思路一致：SMD 参考 + 改 QC + studiomdl + VPK。
+
+## 用户要的结果
+
+- 用现成 L4D2 成品 mod（vpk）里的模型，从原槽位（如 Bill/survivor_namvet）移植到目标槽位（Nick/survivor_gambler）。
+- 材质用原 mod 自带的 VTF/VMT，不重做贴图。
+- 动画、物理、第一人称手臂全部沿用目标槽位原生文件，只换网格。
+
+## 绝对不要做
+
+- 不要找 Crowbar 的无头命令行——0.74 根本没有。`App.vb`/`MainForm.vb` 里只有「把文件拖进窗口」
+  和 `/settings=`。反编译用 `crowbar_decompile.py`（pywinauto 点 UI）。
+- 不要用 steamcmd 匿名装 L4D2 Authoring Tools（appid **563**，563520 是个恋爱小说游戏）。
+  匿名 + `app_license_request` 都会 No subscription。让用户在 Steam 客户端点一次安装，
+  `studiomdl.exe` 会出现在 `Left 4 Dead 2\bin\`。
+- 不要把 `left4dead2\pak01_dir.vpk` 当唯一资源包。`anim_gestures.mdl/.ani` 在 `update\pak01_dir.vpk`
+  里，`anim_gambler` 两个包都有。QC 的 `$includemodel` 写什么就去找什么。
+- 不要把编译产物留在游戏目录。studiomdl 按 `$modelname` 直接写 `left4dead2\models\...` 的松散文件，
+  会盖住 VPK 原版。流程必须是：编译 → gather → 打进 addons vpk → 删松散文件（含 staged 动画）。
+- 不要漏掉 vpk 里材质的 `mlui2022` 前缀层。打包路径 = 相对 `materials\` 的完整相对路径，
+  少一层进游戏就是无贴图。
+- 不要按顶点坐标猜网格合并。同一反编译里的多个 body SMD（head.smd + shenti.smd）共用一套 nodes，
+  直接拼三角形块，且必须拼在第一个 `end` 之前。
+- 两边 SMD 顶点行都能解析出 0 个三角形时，先查合并/解析，不要怀疑骨骼。
+
+## 路径（本机）
+
+| 用途 | 路径 |
+|---|---|
+| 游戏 | `F:\SteamLibrary\steamapps\common\Left 4 Dead 2`，本体在 `left4dead2\` |
+| studiomdl | `Left 4 Dead 2\bin\studiomdl.exe`（Authoring Tools 装完出现） |
+| Blender 4.2.23（本管线其实用不到，PMX 流程才要） | `C:\modemake\tools\blender-4.2.23-windows-x64\`，BST + mmd_tools 已装进 `%APPDATA%\Blender Foundation\Blender\4.2\scripts\addons\` |
+| Crowbar 0.74 | `C:\modemake\tools\Crowbar_0.74\Crowbar.exe` |
+| texconv（PMX 流程转 VTF 用） | `C:\modemake\tools\texconv.exe` |
+| steamcmd | `C:\modemake\tools\steamcmd\` |
+| 项目工作目录 | `C:\modemake\l4d2_nick\` |
+
+网络注意：GitHub API/raw 会间歇被重置，git clone github 基本必挂；
+`codeload.github.com` 的 zip、jsdelivr、TUNA 镜像可用。7z 解压用 `tools\7zr.exe`。
+
+## 流程（成品 mod 移植线）
+
+1. **解 vpk**：`vpk` 库（Blender 自带 python 里已 pip install）。`p.read_index()` 后按前缀
+   `p.get_file(k)` 解到工作目录。目标 mod（bill.vpk）里有 `models/survivors/survivor_namvet.*`、
+   `models/weapons/arms/v_arms_bill.*`、材质、addoninfo。
+2. **取原生参考**：从游戏 `left4dead2\pak01_dir.vpk` 解出目标槽位模型（survivor_gambler.*、
+   v_arms_gambler_new.*）+ 材质目录留档。
+3. **Crowbar 反编译 4 个模型**（美咲身体/手臂 + 原生身体/手臂）。输出命名规律：
+   反编译目录下 `<名字>_model_merged.smd`（或拆件的 `head.smd`+`shenti.smd` 等）、原 QC、
+   `_physics.smd`/`ragdoll.smd`。GUI 自动化控件：`DecompileTabItem` →
+   `MdlPathFileNameTextBox`/`OutputPathTextBox` → `DecompileButton`，完成判断轮询
+   `DecompilerLogTextBox` 文本稳定。
+4. **合并拆件**：`build_misaki_nick.py: merge_bodies()`，拼进 head 的 triangles 块内。
+5. **绑定迁移**：`port_body.py retarget(src, ref, out)`。原理：两个反编译 SMD 都带完整绑定姿态，
+   对每个同名骨算 `W_dst·W_src⁻¹` 精确变换顶点；源独有骨（美咲 54 根头发/裙子/辅助骨）沿父链
+   挂到最近的可动祖先（发骨→Head1 等），报告 `attached_bones`；零丢权重才算过。
+   美咲(117 骨) → Nick(78 骨) 共享 61；手臂 53/53 全共享。
+6. **改 QC**：以目标槽位原生 QC 为底，excise `$model`（含眼球/flex 块）、`$bodygroup`、`$lod`、
+   `$texturegroup`、`$mostlyopaque`、`$forcephonemecrossfade`；`$modelname` 后插
+   `$body "survivor" "<移植.smd>"`；多条 `$cdmaterials` 只留一条换成原 mod 材质路径
+   （保留原 mod 的大小写风格没问题，引擎查找不分大小写）。`$definebone`、`$includemodel`、
+   `$collisionjoints` 全部保留——动画和碰撞都是 Nick 自己的。
+7. **studiomdl 编译**：`studiomdl -game <left4dead2> -nop4 <qc>`，cwd 设在 studiomdl 所在 bin。
+   编译前把 `$includemodel` 引用的 anim/gestures mdl+ani 从 vpk 解到 `left4dead2\models\survivors\`
+   临时放着，编完删。
+8. **打包装机**：模型 7 件（身体 mdl/vvd/vtx/phy + 手臂 mdl/vvd/vtx）+ 材质（相对 materials\ 的
+   全路径）+ addoninfo.txt 打成单个 vpk 写进 `left4dead2\addons\<名>.vpk`，并在
+   `addons\addonlist.txt` 里追加一行 `"<名>.vpk" "1"`。删松散模型。
+
+## 校验清单
+
+- 移植报告：`dropped_weight == 0`，`shared_bones` 数量符合预期。
+- 移植后 bbox 要贴合目标骨架（美咲 → x ±18.8 / z -0.5~72.1，Nick 原版 x ±19 / z 0~73）。
+- 编译日志：两个 QC 都 `Completed`，身体 mdl 约 43 万字节、手臂 2.6 万字节。
+- vpk 内容：`mlui2022/...` 40 个材质文件、模型 7 件、addoninfo 1 件。
+- 游戏目录干净：`models\survivors\` 下没有松散的 survivor_gambler.*（原有 `.pre` 文件不算）。
+- 进游戏前让用户完全退出再开 L4D2（和 RE4R 一个道理，文件被占用读的是旧的）。
+
+## 症状对照
+
+| 看到的 | 原因 | 处理 |
+|---|---|---|
+| 解析出 0 三角形 | 拼接块在 `end` 之后，或 `read_triangles` 的状态分支写反 | 材料行判断用 `len(parts)>=10`，拼块放进第一个 `end` 前 |
+| 全身缩成一团 / z 只有几十 | 只读到了 head 件，shenti 被丢在 `end` 后 | 同上，修合并 |
+| 头发/裙子掉到骨盆 | 源独有骨权重被丢 | 用 port_body 的祖先回退（anchor），别直接 drop |
+| 编译报缺 anim/gestures | `$includemodel` 引用的文件不在搜索的 vpk 里 | gestures 在 `update\pak01_dir.vpk`；两个包都搜 |
+| 进游戏没贴图 | vpk 里材质路径少了 `mlui2022` 层 | 打包用相对 `materials\` 的完整相对路径 |
+| steamcmd No subscription | 免费工具也要账号 license | 让用户在 Steam 客户端点装 Authoring Tools |
+| Crowbar 跑了没产物 | 指望命令行反编译 | pywinauto 走 GUI，脚本在 `ptools/l4d2_mod/crowbar_decompile.py` |
+
+## 和另一台机器 PMX 流程的关系
+
+`build.py` 那条线：PMX → Blender（mmd_tools）自动对位 → SMD → texconv 转 VTF → 同样的
+QC/studiomdl/VPK 尾巴，目标 Rochelle，路径是那台机器的（G:\SteamLibrary、D:\blender）。
+如果以后做「MMD 模型 → L4D2」，把它的 `prepare()`（PMX 材质→VTF/VMT）接上本线的
+`port_body` 之后的尾巴即可，骨架映射表在 `fo4_mod/pmx.py` + `l4d2_mod/export_body.py`。
