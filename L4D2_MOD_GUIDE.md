@@ -77,10 +77,33 @@
 
 - 移植报告：`dropped_weight == 0`，`shared_bones` 数量符合预期。
 - 移植后 bbox 要贴合目标骨架（美咲 → x ±18.8 / z -0.5~72.1，Nick 原版 x ±19 / z 0~73）。
-- 编译日志：两个 QC 都 `Completed`，身体 mdl 约 43 万字节、手臂 2.6 万字节。
-- vpk 内容：`mlui2022/...` 40 个材质文件、模型 7 件、addoninfo 1 件。
-- 游戏目录干净：`models\survivors\` 下没有松散的 survivor_gambler.*（原有 `.pre` 文件不算）。
+- **网格形状拿 Blender 导 SMD 渲一张图确认**（`render_smd.py` 思路：BST 导入 + Workbench 相机渲染）。
+  美咲最终渲染 = 女性、马尾、短上衣短裤，才是对的。
+- 编译日志：两个 QC 都 `Completed`，身体 mdl 约 43 万字节；原版 Nick mdl 40 万字节、版本 49，
+  自己编的也是 49（`studiomdl` 来自 Authoring Tools，版本自动一致）。
 - 进游戏前让用户完全退出再开 L4D2（和 RE4R 一个道理，文件被占用读的是旧的）。
+
+## 已确认的事实（2026-10-17 美咲联机调试）
+
+- **SMD 骨架帧 == 编译 mdl 绑定，逐骨差 0.0000**。`smd.py` 的 ZYX 约定是对的；
+  反倒是 `$definebone` 的欧拉轴映射不可靠（对 4 根骨吻合、全链不吻合），别用它推绑定。
+  `port_body.retarget(src, ref, out, src_mdl, ref_mdl)` 用编译 mdl 解析绑定（`mdl_bones`），
+  `bone_matrices` 的帧做备胎也完全等价。
+- 引擎里「粉黑棋盘格假人」= **模型没加载**，不是贴图问题；假人偏瘦、看着像男的，别被它带偏。
+- **L4D2 不读松散模型文件**（materials 松散可以）。模型必须进 vpk；
+  自研 `vpk.py` 打的 vpk：模型能加载、材质条目引擎不认（原因未查清，Valve 系工具没有无头替代）。
+- **当前装机组合（经游戏内截图确认能出完整带贴图美咲）**：addons\misaki_nick.vpk（自研打包）
+  ＋ left4dead2\materials\mlui2022\ 松散材质 ＋ left4dead2\models\ 松散模型。
+  用户提供的状态报告在不同时机会互相矛盾（棋盘假人 / 贴图变了模型没变 / 有贴图没模型），
+  复现和归因见「待查」。
+
+## 待查
+
+- 用户报「有贴图没模型」：组合状态下第一人称手臂/身体的可见性尚无截图定位。
+  下一步：自己开 `+map c1m1_hotel +sv_cheats 1 +thirdperson` 截第三人称和第一人称各一张，
+  区分「身体网格缺失子集」还是「视点问题」；Crowbar Pack 的 GUI（Pack 页
+  InputPathFileNameTextBox/OutputParentPathTextBox + PackButton）可作为打包备胎，
+  但键盘输入填充在 WinForms 上不稳定。
 
 ## 症状对照
 
@@ -90,9 +113,11 @@
 | 全身缩成一团 / z 只有几十 | 只读到了 head 件，shenti 被丢在 `end` 后 | 同上，修合并 |
 | 头发/裙子掉到骨盆 | 源独有骨权重被丢 | 用 port_body 的祖先回退（anchor），别直接 drop |
 | 编译报缺 anim/gestures | `$includemodel` 引用的文件不在搜索的 vpk 里 | gestures 在 `update\pak01_dir.vpk`；两个包都搜 |
-| 进游戏没贴图 | vpk 里材质路径少了 `mlui2022` 层 | 打包用相对 `materials\` 的完整相对路径 |
-| steamcmd No subscription | 免费工具也要账号 license | 让用户在 Steam 客户端点装 Authoring Tools |
+| 粉黑棋盘格假人 | 模型文件没被引擎加载（不是贴图问题） | 确认 vpk 挂载（addonlist）＋文件齐全；松散模型 L4D2 不认 |
+| 材质全错但模型形状对 | vpk 材质条目引擎不读（自研 vpk.py 的坑） | 材质同时松散装进 `left4dead2\materials\` |
+| steamcmd No subscription | 免费工具也要账号 license | 让用户在 Steam 客户端点装 Authoring Tools（appid 563） |
 | Crowbar 跑了没产物 | 指望命令行反编译 | pywinauto 走 GUI，脚本在 `ptools/l4d2_mod/crowbar_decompile.py` |
+| HLMV 报找不到 gameinfo.txt | -game 参数没带引号（路径含空格被截断） | Start-Process 的 ArgumentList 每项自带引号 |
 
 ## 和另一台机器 PMX 流程的关系
 

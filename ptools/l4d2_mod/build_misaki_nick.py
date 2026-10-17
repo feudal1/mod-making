@@ -13,8 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ptools.l4d2_mod.port_body import retarget
-from ptools.l4d2_mod.smd import bone_matrices
+from ptools.l4d2_mod.port_body import mdl_bones, retarget
 from ptools.l4d2_mod.vpk import VPKArchive, write_vpk
 
 
@@ -27,6 +26,10 @@ MISAKI = WORK / "misaki_decompile"
 MISAKI_ARMS = WORK / "misaki_decompile_arms"
 GAMBLER = WORK / "gambler_decompile"
 GAMBLER_ARMS = WORK / "gambler_decompile_arms"
+MISAKI_MDL = WORK / "misaki" / "models" / "survivors" / "survivor_namvet.mdl"
+MISAKI_ARMS_MDL = WORK / "misaki" / "models" / "weapons" / "arms" / "v_arms_bill.mdl"
+GAMBLER_MDL = WORK / "extract" / "models" / "survivors" / "survivor_gambler.mdl"
+GAMBLER_ARMS_MDL = WORK / "extract" / "models" / "weapons" / "arms" / "v_arms_gambler_new.mdl"
 
 OUT = WORK / "out"
 MISAKI_MATS = "mlui2022\\doaxvv\\Misaki\\Twilight_Time\\"
@@ -53,11 +56,11 @@ def merge_bodies(dest: Path) -> None:
     print("merged", dest.name, (h_end - h_start) // 4, "+", (s_end - s_start) // 4, "tris")
 
 
-def check_bind(name: str, smd: Path) -> None:
-    bones = bone_matrices(smd)
-    head = bones["ValveBiped.Bip01_Head1"]["head"]
-    print(f"{name}: bones {len(bones)} head z {head[2]:.2f}")
-    if not 30 < head[2] < 90:
+def check_bind(name: str, mdl: Path) -> None:
+    bones = mdl_bones(mdl)
+    head = tuple(bones["ValveBiped.Bip01_Head1"][i][3] for i in range(3))
+    print(f"{name}: bones {len(bones)} head {tuple(round(v, 1) for v in head)}")
+    if not 40 < head[2] < 90:
         raise RuntimeError(f"{name} head height looks wrong: {head}")
 
 
@@ -227,10 +230,16 @@ def main() -> None:
     merged = WORK / "misaki_merged.smd"
     if not merged.exists():
         merge_bodies(merged)
-    check_bind("misaki merged", merged)
-    check_bind("gambler ref", GAMBLER / "gambler_model_merged.smd")
+    check_bind("misaki bind", MISAKI_MDL)
+    check_bind("gambler bind", GAMBLER_MDL)
 
-    body = retarget(merged, GAMBLER / "gambler_model_merged.smd", GAMBLER / "misaki_nick.smd")
+    body = retarget(
+        merged,
+        GAMBLER / "gambler_model_merged.smd",
+        GAMBLER / "misaki_nick.smd",
+        src_mdl=MISAKI_MDL,
+        ref_mdl=GAMBLER_MDL,
+    )
     print("body", body)
     if body["dropped_weight"] > 0.5:
         raise RuntimeError("body retarget dropped too much weight")
@@ -238,6 +247,8 @@ def main() -> None:
         MISAKI_ARMS / "arms.smd",
         GAMBLER_ARMS / "v_arms_gambler_new.smd",
         GAMBLER_ARMS / "misaki_nick_arms.smd",
+        src_mdl=MISAKI_ARMS_MDL,
+        ref_mdl=GAMBLER_ARMS_MDL,
     )
     print("arms", arms)
     if arms["dropped_weight"] > 0.5:

@@ -1,23 +1,29 @@
 """Retarget a decompiled Source mesh onto another survivor's bind pose.
 
-Both SMDs are decompiled reference meshes: each carries a nodes block and a
-first skeleton frame with the full bind pose.  For every bone name present in
-both skeletons the exact bind transfer is
+The bind-pose ground truth is the COMPILED .mdl of each character: it stores
+per-bone local pos + quaternion, and composing them up the parent chain gives
+the exact bind the engine animates against.  Do NOT derive binds from the QC
+$definebone euler angles (their axis mapping does not generalize) or from the
+decompiled SMD skeleton frame (a different convention entirely).
+
+For every bone name present in both skeletons the exact bind transfer is
 
     v' = sum_i  w_i · (W_dst_i · W_src_i^-1) · v
 
 so the source mesh, authored against its own rig, lands exactly where the
 target rig's animations expect it.  Weight on bones absent from the target is
-dropped and reported; a vertex left without weights falls back to the pelvis.
+attached to the nearest ancestor that exists there; anything left is dropped
+and reported, and a vertex without weights falls back to the pelvis.
 """
 from __future__ import annotations
 
 import argparse
 import math
+import struct
 import sys
 from pathlib import Path
 
-from ptools.l4d2_mod.smd import bone_matrices, parse_smd
+from ptools.l4d2_mod.smd import parse_smd
 
 
 def _mat_mul(a, b):
@@ -48,6 +54,77 @@ def _mat_inv(m):
 def _mat_apply(m, v):
     x, y, z = v
     return tuple(m[i][0] * x + m[i][1] * y + m[i][2] * z + m[i][3] for i in range(3))
+
+
+def _quat_mul(a, b):
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    )
+
+
+def _quat_to_mat3(q):
+    x, y, z, w = q
+    return (
+        (1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)),
+        (2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)),
+        (2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)),
+    )
+
+
+def _to_plain(rot3, pos):
+    return (
+        (rot3[0][0], rot3[0][1], rot3[0][2], pos[0]),
+        (rot3[1][0], rot3[1][1], rot3[1][2], pos[1]),
+        (rot3[2][0], rot3[2][1], rot3[2][2], pos[2]),
+        (0.0, 0.0, 0.0, 1.0),
+    )
+
+
+def mdl_bones(path: str | Path) -> dict[str, tuple]:
+    """Bone name -> 4x4 world bind matrix, from a compiled Source .mdl.
+
+    Parses studiohdr_t (numbones at 156, boneindex at 160) and the
+    mstudiobone_t array (sznameindex, parent, pos at +32, quat at +44,
+    stride 216), then composes local pos/quat down the parent chain.
+    """
+    data = Path(path).read_bytes()
+    numbones, boneindex = struct.unpack_from("<ii", data, 156)
+    raw = []
+    for i in range(numbones):
+        off = boneindex + i * 216
+        sznameindex, parent = struct.unpack_from("<ii", data, off)
+        pos = struct.unpack_from("<fff", data, off + 32)
+        quat = struct.unpack_from("<ffff", data, off + 44)
+        end = data.find(b"\x00", off + sznameindex)
+        name = data[off + sznameindex : end].decode("ascii", "replace")
+        raw.append((name, parent, pos, quat))
+    by_name = {name: (parent, pos, quat) for name, parent, pos, quat in raw}
+    worlds: dict[str, tuple] = {}
+
+    def world_of(name):
+        if name in worlds:
+            return worlds[name]
+        parent, pos, quat = by_name[name]
+        if parent < 0:
+            w = _to_plain(_quat_to_mat3(quat), pos)
+        else:
+            pworld = world_of(raw[parent][0])
+            pr = tuple(tuple(pworld[i][k] for k in range(3)) for i in range(3))
+            pp = tuple(pworld[i][3] for i in range(3))
+            local3 = _quat_to_mat3(quat)
+            rot = tuple(tuple(sum(pr[i][k] * local3[k][j] for k in range(3)) for j in range(3)) for i in range(3))
+            w = _to_plain(rot, tuple(pp[i] + sum(pr[i][k] * pos[k] for k in range(3)) for i in range(3)))
+        worlds[name] = w
+        return w
+
+    for entry in raw:
+        world_of(entry[0])
+    return worlds
 
 
 def read_triangles(path: str | Path):
@@ -103,12 +180,28 @@ def src_node_names(path: str | Path) -> dict[int, str]:
     return names
 
 
-def retarget(src_smd: Path, ref_smd: Path, dst_smd: Path) -> dict:
-    """Rewrite src mesh onto ref's bind pose; write with ref's header."""
+def retarget(src_smd: Path, ref_smd: Path, dst_smd: Path, src_mdl: Path | None = None, ref_mdl: Path | None = None) -> dict:
+    """Rewrite src mesh onto ref's bind pose; write with ref's header.
+
+    Pass the two COMPILED .mdl files (source character and target survivor)
+    so binds come from real bone data.  Without them the SMD skeleton frame is
+    used, which does NOT match the compiled bind for L4D2 survivors — only
+    useful for self-consistent roundtrips, not for cross-rig ports.
+    """
     header, nodes, _frame = parse_smd(ref_smd)
     _src_header, src_nodes, _src_frame = parse_smd(src_smd)
-    src_world = {name: _to_plain(item) for name, item in bone_matrices(src_smd).items()}
-    dst_world = {name: _to_plain(item) for name, item in bone_matrices(ref_smd).items()}
+    if src_mdl is not None and ref_mdl is not None:
+        src_world = mdl_bones(src_mdl)
+        dst_world = mdl_bones(ref_mdl)
+    else:
+        def frame_world(path):
+            return {
+                name: _to_plain(tuple(item["m"][i][:3] for i in range(3)), tuple(item["head"]))
+                for name, item in bone_matrices(path).items()
+            }
+
+        src_world = frame_world(src_smd)
+        dst_world = frame_world(ref_smd)
     names = src_node_names(src_smd)
     src_parent = {name: (src_nodes[p][0] if p >= 0 else None) for name, p in src_nodes.values()}
     name_to_dst_index = {name: index for index, (name, _parent) in nodes.items()}
@@ -194,26 +287,18 @@ def retarget(src_smd: Path, ref_smd: Path, dst_smd: Path) -> dict:
     }
 
 
-def _to_plain(rot_and_pos):
-    """smd.py matrix form (3x3 rows + separate pos) -> 4x4."""
-    rot = rot_and_pos["m"]
-    px, py, pz = rot_and_pos["head"]
-    return (
-        (rot[0][0], rot[0][1], rot[0][2], px),
-        (rot[1][0], rot[1][1], rot[1][2], py),
-        (rot[2][0], rot[2][1], rot[2][2], pz),
-        (0.0, 0.0, 0.0, 1.0),
-    )
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("src", type=Path, help="mesh to move (its own bind pose)")
     parser.add_argument("ref", type=Path, help="target survivor reference SMD")
     parser.add_argument("out", type=Path, help="output SMD path")
+    parser.add_argument("--src-mdl", type=Path, help="compiled mdl of the source character (true bind)")
+    parser.add_argument("--ref-mdl", type=Path, help="compiled mdl of the target survivor (true bind)")
     parser.add_argument("--max-drop", type=float, default=0.5, help="fail if more weight than this is dropped")
     args = parser.parse_args()
-    report = retarget(args.src, args.ref, args.out)
+    if not args.src_mdl or not args.ref_mdl:
+        sys.exit("refusing frame-based retarget: pass --src-mdl and --ref-mdl")
+    report = retarget(args.src, args.ref, args.out, args.src_mdl, args.ref_mdl)
     print(report)
     if report["dropped_weight"] > args.max_drop:
         sys.exit(1)
