@@ -373,6 +373,66 @@ def write_smd(path, header, triangles, node_of):
         handle.write("end\n")
 
 
+def fit_skeleton_to_mesh(header, reference, authored_heads):
+    """Move Source joints onto the authored mesh without moving any vertex.
+
+    Keep native rotation axes for the shared survivor animations. The QC adds
+    a position-only proportion delta so included animations use these offsets.
+    """
+    nodes = {}
+    in_nodes = False
+    for line in header:
+        if line.strip() == "nodes":
+            in_nodes = True
+        elif line.strip() == "end":
+            in_nodes = False
+        elif in_nodes:
+            index, name, parent = line.split('"')
+            nodes[int(index)] = (name, int(parent))
+    heads = {name: value.copy() for name, value in authored_heads.items()}
+    # PMX has three spine joints; Source also has an intermediate Spine2.
+    mid = "ValveBiped.Bip01_Spine2"
+    lo, hi = "ValveBiped.Bip01_Spine1", "ValveBiped.Bip01_Spine4"
+    if mid in reference and lo in heads and hi in heads:
+        a, b, c = (Vector(reference[name]["head"]) for name in (lo, mid, hi))
+        fraction = (b - a).length / (c - a).length
+        heads[mid] = heads[lo].lerp(heads[hi], fraction)
+    # Auxiliary bones retain their native offset from their nearest moved parent.
+    for index in sorted(nodes):
+        name, parent = nodes[index]
+        if name in heads:
+            continue
+        old = Vector(reference[name]["head"])
+        if parent >= 0:
+            parent_name = nodes[parent][0]
+            old += heads[parent_name] - Vector(reference[parent_name]["head"])
+        heads[name] = old
+    locals_by_id = {}
+    for index, (name, parent) in nodes.items():
+        if parent < 0:
+            local = heads[name]
+        else:
+            parent_name = nodes[parent][0]
+            rotation = mat4(reference[parent_name]["m"]).to_3x3()
+            local = rotation.inverted() @ (heads[name] - heads[parent_name])
+        locals_by_id[index] = local
+    result = []
+    in_frame = False
+    for line in header:
+        text = line.strip()
+        if text.startswith("time "):
+            in_frame = True
+        elif text == "end":
+            in_frame = False
+        elif in_frame:
+            parts = text.split()
+            index = int(parts[0])
+            xyz = locals_by_id[index]
+            line = f"{index} " + " ".join(f"{v:.9f}" for v in xyz) + " " + " ".join(parts[4:7])
+        result.append(line)
+    return result, heads
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1 :]
     manifest_path, bones_path, pmx_path, body_ref, body_out, arms_ref, arms_out = argv
@@ -589,6 +649,12 @@ def main():
                 acc["ValveBiped.Bip01_Pelvis"] = 1.0
             vert_w.append(collapse_fingers(ranked_weights(acc)))
         vert_p = [xform_point(tuple(src.matrix_world @ vert.co), scale, yaw, mirror, trans) for vert in mesh.vertices]
+        source_proportions = manifest.get("body_binding") == "source_proportions"
+        if source_proportions:
+            # A single uniform transform is allowed; no per-bone body reshaping.
+            lift = -min(point[2] for point in vert_p)
+            vert_p = [(x, y, z + lift) for x, y, z in vert_p]
+            trans = (trans[0], trans[1], trans[2] + lift)
         pmx_heads = {}
         head_rank = {}
         for bone in mmd_arm.data.bones:
@@ -605,6 +671,23 @@ def main():
         bone_parents = smd_parents(body_ref)
         body_frames = build_frames(pmx_heads, body_heads, bone_parents)
         arms_frames = build_frames(pmx_heads, arms_heads, bone_parents)
+        if source_proportions:
+            from pathlib import Path
+
+            output_dir = Path(body_out).parent
+            native_header = body_header
+            body_header, fitted_heads = fit_skeleton_to_mesh(body_header, bones["body"], pmx_heads)
+            (output_dir / "si_native_reference.smd").write_text("\n".join(native_header) + "\n", encoding="utf-8")
+            (output_dir / "si_proportions.smd").write_text("\n".join(body_header) + "\n", encoding="utf-8")
+            audit = {
+                "binding": "source_proportions",
+                "uniform_scale": scale,
+                "translation": trans,
+                "heads": {name: list(head) for name, head in fitted_heads.items()},
+                "mapped_heads": {name: list(head) for name, head in pmx_heads.items()},
+            }
+            (output_dir / "si_bind_audit.json").write_text(json.dumps(audit, indent=2), encoding="utf-8")
+            log(lines, "body: preserve authored mesh; relocate Source joints; position-only proportion delta")
         used_names = sorted({name for weights in vert_w for name, _w in weights})
         arm_primary = [weights for weights in vert_w if weights and any(mark in weights[0][0] for mark in _ARM_MARK)]
         log(lines, f"weight bones {len(used_names)} pmx heads {len(pmx_heads)} arm primary {len(arm_primary)} arm nodes {len(arms_nodes)}")
@@ -663,6 +746,9 @@ def main():
         body_tris = []
         arm_tris = []
         arm_points = []
+        body_shape_error = 0.0
+        import hashlib
+        source_shape_hash = hashlib.sha256()
         skipped = 0
         for poly in mesh.polygons:
             if len(poly.loop_indices) != 3:
@@ -685,8 +771,14 @@ def main():
                 # SMD and Blender both use bottom-left UVs. PMX import already flips V.
                 uv = (uv[0], uv[1])
                 weights = vert_w[vid]
-                pos, normal = apply_frames(vert_p[vid], rest_normal, weights, body_frames)
+                if source_proportions:
+                    pos, normal = vert_p[vid], rest_normal
+                else:
+                    pos, normal = apply_frames(vert_p[vid], rest_normal, weights, body_frames)
                 corners.append((pos, normal, uv, weights))
+                if source_proportions:
+                    body_shape_error = max(body_shape_error, (Vector(pos) - Vector(vert_p[vid])).length)
+                    source_shape_hash.update((" ".join(f"{v:.6f}" for v in vert_p[vid]) + "\n").encode("ascii"))
                 if not weights or not any(mark in weights[0][0] for mark in _ARM_MARK):
                     keep_arm = False
                 elif weights[0][0] not in arms_heads or weights[0][0] not in arms_nodes:
@@ -725,6 +817,12 @@ def main():
             raise RuntimeError(f"empty export body {len(body_tris)} arms {len(arm_tris)}")
         write_smd(body_out, body_header, body_tris, body_nodes)
         write_smd(arms_out, arms_header, arm_tris, arms_nodes)
+        if source_proportions:
+            if body_shape_error > 1e-7:
+                raise RuntimeError(f"authored body mesh was deformed: {body_shape_error}")
+            audit["mesh_deformation_max"] = body_shape_error
+            audit["source_corner_position_sha256"] = source_shape_hash.hexdigest()
+            (output_dir / "si_bind_audit.json").write_text(json.dumps(audit, indent=2), encoding="utf-8")
         log(lines, f"wrote {body_out} {os.path.getsize(body_out)}")
         log(lines, f"wrote {arms_out} {os.path.getsize(arms_out)}")
     except Exception:

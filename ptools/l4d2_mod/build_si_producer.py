@@ -143,7 +143,7 @@ def prepare(pmx_path: Path) -> Path:
             print(f"{stem} {mode:6} {source.name}")
         materials.append({"name": mat["name"], "smd": cache[key], "alpha": mode, "source": str(source) if source else None})
     manifest = WORK / "manifest.json"
-    manifest.write_text(json.dumps({"materials": materials}, ensure_ascii=False, indent=1), encoding="utf-8")
+    manifest.write_text(json.dumps({"materials": materials, "body_binding": "source_proportions"}, ensure_ascii=False, indent=1), encoding="utf-8")
     print("materials", len(materials), "unique", len(cache))
     return manifest
 
@@ -229,6 +229,7 @@ def insert_materials(lines: list[str]) -> list[str]:
 
 
 def patch_body_qc() -> Path:
+    from ptools.l4d2_mod.proportions import patch_proportion_qc
     source = (WORK / "decompile" / "survivor_producer.qc").read_text(encoding="utf-8", errors="replace").splitlines()
     lines = excise(source, ('$model ', "$lod ", "$texturegroup ", "$forcephonemecrossfade"))
     patched = []
@@ -238,6 +239,7 @@ def patch_body_qc() -> Path:
             patched.append('$body "producer" "si.smd"')
             patched.append("$mostlyopaque")
     patched = insert_materials(patched)
+    patched = patch_proportion_qc(patched, WORK / "decompile")
     dest = WORK / "decompile" / "si.qc"
     dest.write_text("\n".join(patched) + "\n", encoding="utf-8")
     return dest
@@ -355,6 +357,9 @@ def main() -> None:
     try:
         compile_qc(patch_body_qc())
         compile_qc(patch_arms_qc())
+        from ptools.l4d2_mod.proportions import validate_compiled_bind
+
+        print(validate_compiled_bind(GAME / "models/survivors/survivor_producer.mdl", WORK / "decompile"))
         models = gather("models/survivors/survivor_producer") + gather("models/weapons/arms/v_arms_producer_new")
         install(models)
     finally:

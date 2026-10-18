@@ -136,6 +136,16 @@ QC/studiomdl/VPK 尾巴，目标 Rochelle，路径是那台机器的（G:\SteamL
 - 入口：`python -m ptools.l4d2_mod.build_si_producer`；本机源 PMX 在 E:\mod_make，游戏在 G:\SteamLibrary，工作目录 C:\modemake\l4d2_si。
 - PMX 贴图优先按模型内相对路径精确查找，不得让 other tex 的同名图片覆盖 textures；缺失或歧义立即报错。manifest 记录真实来源。
 - mmd_tools 已将 PMX UV 转成 Blender 坐标；写 SMD 直接输出 UV，不能再翻转 V。Blender Source Tools 的 SMD exporter 同样直接写入 loop UV。
-- 保留最多三骨混合权重及手指映射。禁止把全身压成单骨权重，禁止只给上臂做平移，禁止让绑定变换函数直接返回原顶点。
-- 用 PMX 与目标关节的起点、朝向和肢段长度建立绑定变换；第三人称身体和第一人称手臂分别使用各自参考骨架。不要用 Blender 骨轴直接替代 Source 骨轴。法线按逆转置修正。
+- 保留最多三骨混合权重及手指映射。禁止把全身压成单骨权重，禁止只给上臂做平移。
+- **后续用户纠正：身体必须保留祀原始身形，骨架适配网格。旧版按 Rochelle 肢段长度变形身体的方案被否决。** 第三人称使用下述 source_proportions 模式；第一人称独立适配。
 - 本次身体 60,586 三角形、手臂 20,727 三角形；两份 QC 编译完成。检查绑定起终点、混合权重归一化、手指权重、有限坐标及材质路径，并查看正侧面渲染。游戏里的持枪、跑动和蹲伏仍须实测。
+
+
+### 祀原比例骨架（替代上一版身体拉伸方案）
+
+- `build_si_producer.py` manifest 设置 `body_binding: source_proportions`。身体顶点只做统一缩放、转向和整体落地，不按骨骼缩放、旋转或平移顶点。
+- `export_body.fit_skeleton_to_mesh` 把原生 Source 骨骼关节点移到祀的关节点；保留原生旋转轴、骨名、层级、顺序。中间 Spine2 插值，辅助骨随父关节移动。
+- 导出 `si_native_reference.smd` 和 `si_proportions.smd`，两者只允许位置不同，旋转必须相同。`proportions.patch_proportion_qc` 同步 `$definebone` 位置，并添加 subtract 原生参考、predelta autoplay 的位置补偿。不能只改 SMD 头，否则 QC 锁定的 definebone 会覆盖它；也不能缺省动画补偿。
+- 碰撞网格的刚性 v1 SMD 顶点无 links 字段，须按单骨权重解析。空碰撞网格立即报错。碰撞形状按关节位置迁移；ragdoll 使用祀骨架参考。
+- 验收：三项 unittest 覆盖碰撞迁移、空碰撞拒绝、旋转差值拒绝；源顶点与输出位置哈希一致、网格变形量为 0；编译后 79 骨关节位置误差不超过 0.002；编译模型的 proportion sequence 具备 autoplay/delta 标志；VPK 含 phy。每次构建安装前自动核查。
+- 原始身形指 PMX 经既有简化流程后的形状；本次不更改之前的减面设置。静态预览已检查，真实持枪、跑动、蹲伏、脚底 IK 仍以游戏实测为准。
