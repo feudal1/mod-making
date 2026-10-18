@@ -17,8 +17,9 @@ from mathutils import Matrix, Vector
 DIRECT = {
     "下半身": "ValveBiped.Bip01_Pelvis",
     "上半身": "ValveBiped.Bip01_Spine",
-    "上半身2": "ValveBiped.Bip01_Spine1",
-    "上半身1": "ValveBiped.Bip01_Spine4",
+    # Chain is 上半身 -> 上半身1 -> 上半身2 -> 首. Match Rochelle's Spine -> Spine1 -> Spine4.
+    "上半身1": "ValveBiped.Bip01_Spine1",
+    "上半身2": "ValveBiped.Bip01_Spine4",
     "首": "ValveBiped.Bip01_Neck1",
     "頭": "ValveBiped.Bip01_Head1",
     "左肩": "ValveBiped.Bip01_L_Clavicle",
@@ -51,7 +52,24 @@ _FINGER = re.compile(r"([左右])(親指|人指|中指|薬指|小指)([0-9０-�
 _DIGIT = {"親指": 0, "人指": 1, "中指": 2, "薬指": 3, "小指": 4}
 _FW = str.maketrans("０１２３４５６７８９", "0123456789")
 _ARM_MARK = ("_UpperArm", "_Forearm", "_Hand", "_Finger")
-_TARGET = 40000
+_TORSO_MARK = ("Pelvis", "Spine", "Neck", "Head")
+_SKIP_MATS = ("表情", "口内", "目影", "发影", "睫眉", "目白")
+# studiomdl AVs above ~60k tris on this mesh; stay under that ceiling.
+_TARGET = 52000
+
+
+def _is_torso(name: str) -> bool:
+    return any(token in name for token in _TORSO_MARK)
+
+
+def _limb_only(weights) -> bool:
+    return bool(weights) and all(not _is_torso(name) for name, _weight in weights)
+
+
+def collapse_fingers(weights):
+    """Preserve normalized weights for smooth elbows, knees and finger grips."""
+    # Retain joint blends and individual fingers for grip animations.
+    return ranked_weights(dict(weights))
 
 
 def log(lines, msg):
@@ -170,7 +188,7 @@ _CHAIN = {
 for _digit in range(5):
     _CHAIN[f"Finger{_digit}"] = f"Finger{_digit}1"
     _CHAIN[f"Finger{_digit}1"] = f"Finger{_digit}2"
-_LENGTH_FIT = ("Clavicle", "UpperArm", "Forearm", "Hand", "Finger")
+_LENGTH_FIT = ("Clavicle", "UpperArm", "Forearm", "Hand", "Finger", "Thigh", "Calf", "Foot")
 
 
 def smd_parents(path):
@@ -237,43 +255,53 @@ def _up_hint(name):
     return Vector((0.0, 0.0, 1.0))
 
 
-def build_frames(src_heads, dst_heads, parents):
-    frames = {}
-    for name, src_head in src_heads.items():
-        if name not in dst_heads:
+def xform_bone_matrix(mat, scale, yaw, mirror, trans):
+    """Put a Blender bone world matrix into the same Source space as vert_p."""
+    origin = Vector(mat.to_translation())
+    rot = mat.to_3x3()
+    new_origin = Vector(xform_point(tuple(origin), scale, yaw, mirror, trans))
+    cols = []
+    for index in range(3):
+        axis = Vector((rot[0][index], rot[1][index], rot[2][index]))
+        end = Vector(xform_point(tuple(origin + axis), scale, yaw, mirror, trans))
+        cols.append(end - new_origin)
+    if mirror:
+        cols[2] = -cols[2]
+    out = Matrix.Identity(4)
+    for row in range(3):
+        out[row][0] = cols[0][row]
+        out[row][1] = cols[1][row]
+        out[row][2] = cols[2][row]
+        out[row][3] = new_origin[row]
+    return out
+
+
+def build_deltas(src_world, dst_world):
+    """Exact bind transfer: v' = M_dst · M_src⁻¹ · v, same idea as port_body."""
+    deltas = {}
+    for name, src in src_world.items():
+        if name not in dst_world:
             continue
-        src_aim = _aim(name, src_heads, parents)
-        dst_aim = _aim(name, dst_heads, parents)
-        fit = 1.0
-        if src_aim is None or dst_aim is None:
-            rotation = Matrix.Identity(3)
-        else:
-            up = _up_hint(name)
-            src_basis = _basis(src_aim, up)
-            dst_basis = _basis(dst_aim, up)
-            if src_basis is None or dst_basis is None:
-                rotation = Matrix.Identity(3)
-            else:
-                rotation = dst_basis @ src_basis.inverted()
-            if any(token in name for token in _LENGTH_FIT) and src_aim.length > 1e-4:
-                fit = dst_aim.length / src_aim.length
-        frames[name] = (rotation, src_head, dst_heads[name], fit)
-    return frames
+        try:
+            deltas[name] = dst_world[name] @ src.inverted()
+        except ValueError:
+            continue
+    return deltas
 
 
-def apply_frames(pos, normal, weights, frames):
+def apply_deltas(pos, normal, weights, deltas):
     acc_p = Vector((0.0, 0.0, 0.0))
     acc_n = Vector((0.0, 0.0, 0.0))
     total = 0.0
-    point = Vector(pos)
+    point = Vector((*pos, 1.0))
     norm = Vector(normal)
     for name, weight in weights:
-        frame = frames.get(name)
-        if frame is None:
+        delta = deltas.get(name)
+        if delta is None:
             continue
-        rotation, src_head, dst_head, fit = frame
-        acc_p += weight * (dst_head + (rotation @ (point - src_head)) * fit)
-        acc_n += weight * (rotation @ norm)
+        moved = delta @ point
+        acc_p += weight * moved.to_3d()
+        acc_n += weight * (delta.to_3x3() @ norm)
         total += weight
     if total <= 1e-6:
         return pos, normal
@@ -283,6 +311,44 @@ def apply_frames(pos, normal, weights, frames):
     else:
         acc_n = Vector((0.0, 0.0, 1.0))
     return (acc_p / total).to_tuple(), acc_n.to_tuple()
+
+
+def build_frames(src_heads, dst_heads, parents):
+    """Align joint positions and segment directions in a common world space."""
+    frames = {}
+    for name, src_head in src_heads.items():
+        if name not in dst_heads:
+            continue
+        src_aim = _aim(name, src_heads, parents)
+        dst_aim = _aim(name, dst_heads, parents)
+        fit = 1.0
+        axis = None
+        if src_aim is None or dst_aim is None:
+            rotation = Matrix.Identity(3)
+        else:
+            rotation = src_aim.rotation_difference(dst_aim).to_matrix().to_3x3()
+            if any(token in name for token in _LENGTH_FIT) and src_aim.length > 1e-4:
+                fit = dst_aim.length / src_aim.length
+                axis = dst_aim.normalized()
+        frames[name] = (rotation, src_head, dst_heads[name], fit, axis)
+    return frames
+
+
+def apply_frames(pos, normal, weights, frames):
+    point, norm = Vector(pos), Vector(normal)
+    out, out_n = Vector(), Vector()
+    for name, weight in weights:
+        if name not in frames:
+            raise RuntimeError(f"missing bind frame: {name}")
+        rotation, origin, target, fit, axis = frames[name]
+        offset = rotation @ (point - origin)
+        n = rotation @ norm
+        if axis is not None:
+            offset += axis * offset.dot(axis) * (fit - 1.0)
+            n += axis * n.dot(axis) * (1.0 / fit - 1.0)
+        out += weight * (target + offset)
+        out_n += weight * n
+    return out.to_tuple(), out_n.normalized().to_tuple()
 
 
 def write_smd(path, header, triangles, node_of):
@@ -357,19 +423,85 @@ def main():
                 src.modifiers.remove(modifier)
         if src.data.shape_keys:
             bpy.ops.object.shape_key_remove(all=True)
+
+        # Drop morph/overlay shells before decimate so blush/emotion planes cannot
+        # leak into the SMD and so cloth keeps decimate budget for real UVs.
+        import bmesh
+
+        skip_names = set(_SKIP_MATS)
+        for item in manifest["materials"]:
+            if item.get("smd") == "skip" or item.get("alpha") == "skip":
+                skip_names.add(item["name"])
+        mesh = src.data
+        hide = set()
+        for index, material in enumerate(mesh.materials):
+            if material is None:
+                continue
+            names = [material.name, material.name.split(".")[0]]
+            mmd = getattr(material, "mmd_material", None)
+            if mmd is not None:
+                for attr in ("name_j", "name_e", "name"):
+                    value = getattr(mmd, attr, "") or ""
+                    if value:
+                        names.append(value)
+                        names.append(value.split(".")[0])
+            if any(name in skip_names for name in names):
+                hide.add(index)
+        if hide:
+            bm = bmesh.new()
+            bm.from_mesh(mesh)
+            doomed = [face for face in bm.faces if face.material_index in hide]
+            bmesh.ops.delete(bm, geom=doomed, context="FACES")
+            bm.to_mesh(mesh)
+            bm.free()
+            mesh.update()
+            log(lines, f"removed overlay faces mats {sorted(hide)} kept {len(mesh.polygons)}")
+
         tri = src.modifiers.new("Triangulate", "TRIANGULATE")
         bpy.ops.object.modifier_apply(modifier=tri.name)
         count = len(src.data.vertices)
         if count > _TARGET:
+            # Prefer chewing hair/head verts so cloth UV islands stay intact.
+            keep = src.vertex_groups.new(name="decimate_ok")
+            hair_mats = set()
+            for index, material in enumerate(src.data.materials):
+                if material is None:
+                    continue
+                names = [material.name, material.name.split(".")[0]]
+                mmd = getattr(material, "mmd_material", None)
+                if mmd is not None and getattr(mmd, "name_j", ""):
+                    names.insert(0, mmd.name_j)
+                if any(token in name for name in names for token in ("发", "髪", "Hair")):
+                    hair_mats.add(index)
+            weights = [0.0] * len(src.data.vertices)
+            for poly in src.data.polygons:
+                if poly.material_index in hair_mats:
+                    for vid in poly.vertices:
+                        weights[vid] = 1.0
+            for vid, weight in enumerate(weights):
+                if weight > 0:
+                    keep.add([vid], 1.0, "REPLACE")
             dec = src.modifiers.new("Decimate", "DECIMATE")
-            dec.ratio = _TARGET / count
+            dec.ratio = max(0.55, _TARGET / count)
+            dec.vertex_group = keep.name
+            # Only dissolve verts in the group (hair/face), leave cloth alone.
+            dec.invert_vertex_group = False
             bpy.ops.object.modifier_apply(modifier=dec.name)
-            log(lines, f"decimate {count} -> {len(src.data.vertices)}")
+            log(lines, f"decimate hair-first {count} -> {len(src.data.vertices)} hair_mats {sorted(hair_mats)}")
+            if len(src.data.vertices) > _TARGET * 1.08:
+                # Still over budget: light global pass.
+                dec2 = src.modifiers.new("Decimate2", "DECIMATE")
+                dec2.ratio = _TARGET / len(src.data.vertices)
+                bpy.ops.object.modifier_apply(modifier=dec2.name)
+                log(lines, f"decimate fallback -> {len(src.data.vertices)}")
         else:
             log(lines, f"verts {count}")
 
         def bone_world(arm, name):
             return arm.matrix_world @ arm.data.bones[name].head_local
+
+        def maybe_bone(name):
+            return bone_world(mmd_arm, name) if name in mmd_arm.data.bones else None
 
         pmx = {
             "pelvis": bone_world(mmd_arm, "下半身"),
@@ -379,6 +511,8 @@ def main():
             "lfoot": bone_world(mmd_arm, "左足首"),
             "rfoot": bone_world(mmd_arm, "右足首"),
         }
+        leye, reye = maybe_bone("左目"), maybe_bone("右目")
+        pmx["face"] = (leye + reye) * 0.5 if leye is not None and reye is not None else pmx["head"]
         src_head = bones["body"]["ValveBiped.Bip01_Head1"]["head"]
         src_pelvis = bones["body"]["ValveBiped.Bip01_Pelvis"]["head"]
         src_lhand = bones["body"]["ValveBiped.Bip01_L_Hand"]["head"]
@@ -402,13 +536,28 @@ def main():
                 total += sum((point[i] - target[i]) ** 2 for i in range(3))
             return total, trans
 
+        # Vanilla eye attachment sits on -Y from the head (face is -Y, hair is +Y).
+        # Yaw 180 still scores well on the hands because the head is on the
+        # vertical axis, and that turn puts the nose on the back of the skull.
+        # Keep the eyes on -Y and the left hand on +X.
         best = None
         for mirror in (False, True):
             for step in range(4):
                 yaw = step * math.pi / 2
                 total, trans = score_of(yaw, mirror)
+                head = xform_point(tuple(pmx["head"]), scale, yaw, mirror, trans)
+                face = xform_point(tuple(pmx["face"]), scale, yaw, mirror, trans)
+                lhand = xform_point(tuple(pmx["lhand"]), scale, yaw, mirror, trans)
+                rhand = xform_point(tuple(pmx["rhand"]), scale, yaw, mirror, trans)
+                face_y = face[1] - head[1]
+                facing = face_y < -0.05 and lhand[0] > rhand[0]
+                log(lines, f"  cand yaw {math.degrees(yaw):.0f} mirror {mirror} score {total:.1f} face_y {face_y:.2f} lx {lhand[0]:.1f} rx {rhand[0]:.1f} ok {facing}")
+                if not facing:
+                    continue
                 if best is None or total < best[0]:
                     best = (total, yaw, mirror, trans)
+        if best is None:
+            raise RuntimeError("no orientation keeps the face on -Y and the left hand on +X")
         _total, yaw, mirror, trans = best
         log(lines, f"scale {scale:.4f} yaw {math.degrees(yaw):.0f} mirror {mirror} score {best[0]:.2f}")
         for key, target in (("head", src_head), ("lhand", src_lhand), ("rhand", src_rhand)):
@@ -438,7 +587,7 @@ def main():
                 acc[dest] = acc.get(dest, 0.0) + grp.weight
             if not acc:
                 acc["ValveBiped.Bip01_Pelvis"] = 1.0
-            vert_w.append(ranked_weights(acc))
+            vert_w.append(collapse_fingers(ranked_weights(acc)))
         vert_p = [xform_point(tuple(src.matrix_world @ vert.co), scale, yaw, mirror, trans) for vert in mesh.vertices]
         pmx_heads = {}
         head_rank = {}
@@ -456,11 +605,6 @@ def main():
         bone_parents = smd_parents(body_ref)
         body_frames = build_frames(pmx_heads, body_heads, bone_parents)
         arms_frames = build_frames(pmx_heads, arms_heads, bone_parents)
-        for label in ("ValveBiped.Bip01_L_UpperArm", "ValveBiped.Bip01_L_Forearm", "ValveBiped.Bip01_L_Hand"):
-            frame = body_frames.get(label)
-            if frame:
-                _rotation, _src, _dst, fit = frame
-                log(lines, f"fit {label.split('_')[-1]} {fit:.3f}")
         used_names = sorted({name for weights in vert_w for name, _w in weights})
         arm_primary = [weights for weights in vert_w if weights and any(mark in weights[0][0] for mark in _ARM_MARK)]
         log(lines, f"weight bones {len(used_names)} pmx heads {len(pmx_heads)} arm primary {len(arm_primary)} arm nodes {len(arms_nodes)}")
@@ -469,34 +613,62 @@ def main():
         primary = Counter(weights[0][0] for weights in vert_w if weights)
         log(lines, "primary " + ", ".join(f"{name}:{count}" for name, count in primary.most_common(12)))
         for weights in vert_w:
-            if any("_Hand" in name or "_Finger" in name or "_UpperArm" in name for name, _weight in weights):
+            if any("_Hand" in name or "_UpperArm" in name for name, _weight in weights):
                 log(lines, f"example {weights}")
                 break
         if arm_primary:
             sample = arm_primary[0][0][0]
             log(lines, f"sample {sample} body {sample in body_m} arms {sample in arms_m} nodes {sample in arms_nodes} {arm_primary[0][:3]}")
+        sole_now = min(point[2] for point in vert_p)
+        log(lines, f"mesh z_min {sole_now:.3f} z_max {max(point[2] for point in vert_p):.3f}")
+
+        skip_lookup = set(_SKIP_MATS)
+        for item in manifest["materials"]:
+            if item.get("smd") == "skip" or item.get("alpha") == "skip":
+                skip_lookup.add(item["name"])
+
+        def _mat_names(material):
+            names = [material.name, material.name.split(".")[0]]
+            mmd = getattr(material, "mmd_material", None)
+            if mmd is not None:
+                for attr in ("name_j", "name_e", "name"):
+                    value = getattr(mmd, attr, "") or ""
+                    if value:
+                        names.append(value)
+                        names.append(value.split(".")[0])
+            return names
 
         def material_of(poly):
             if poly.material_index >= len(mesh.materials) or mesh.materials[poly.material_index] is None:
-                return "m00"
+                raise RuntimeError(f"missing material slot {poly.material_index}")
             material = mesh.materials[poly.material_index]
-            names = [material.name]
-            mmd = getattr(material, "mmd_material", None)
-            if mmd is not None and getattr(mmd, "name_j", ""):
-                names.insert(0, mmd.name_j)
-            for name in names:
+            for name in _mat_names(material):
                 if name in by_name:
-                    return by_name[name]
-                base = name.split(".")[0]
-                if base in by_name:
-                    return by_name[base]
-            return "m00"
+                    stem = by_name[name]
+                    return "m00" if stem == "skip" else stem
+            raise RuntimeError(f"unmapped PMX material: {material.name}")
+
+        def skip_poly(poly):
+            if poly.material_index >= len(mesh.materials) or mesh.materials[poly.material_index] is None:
+                return False
+            material = mesh.materials[poly.material_index]
+            names = _mat_names(material)
+            if any(name in skip_lookup for name in names):
+                return True
+            for name in names:
+                if name in by_name and by_name[name] == "skip":
+                    return True
+            return False
 
         body_tris = []
         arm_tris = []
         arm_points = []
+        skipped = 0
         for poly in mesh.polygons:
             if len(poly.loop_indices) != 3:
+                continue
+            if skip_poly(poly):
+                skipped += 1
                 continue
             corners = []
             arm_corners = []
@@ -510,13 +682,14 @@ def main():
                     normal = rot3 @ mesh.vertices[vid].normal
                 rest_normal = xform_normal((normal.x, normal.y, normal.z), yaw, mirror)
                 uv = uv_data[loop_index].uv if uv_data else (0.0, 0.0)
-                uv = (uv[0], 1.0 - uv[1])
+                # SMD and Blender both use bottom-left UVs. PMX import already flips V.
+                uv = (uv[0], uv[1])
                 weights = vert_w[vid]
                 pos, normal = apply_frames(vert_p[vid], rest_normal, weights, body_frames)
                 corners.append((pos, normal, uv, weights))
                 if not weights or not any(mark in weights[0][0] for mark in _ARM_MARK):
                     keep_arm = False
-                elif weights[0][0] not in arms_frames or weights[0][0] not in arms_nodes:
+                elif weights[0][0] not in arms_heads or weights[0][0] not in arms_nodes:
                     keep_arm = False
                 else:
                     arm_pos, arm_normal = apply_frames(vert_p[vid], rest_normal, weights, arms_frames)
@@ -535,7 +708,7 @@ def main():
             log(lines, f"arms tris {len(arm_tris)} bbox x {min(xs):.1f}..{max(xs):.1f} y {min(ys):.1f}..{max(ys):.1f} z {min(zs):.1f}..{max(zs):.1f}")
             if max(abs(min(xs)), abs(max(xs)), abs(min(ys)), abs(max(ys)), abs(min(zs)), abs(max(zs))) > 400:
                 raise RuntimeError("viewmodel retarget left the arm mesh far from the origin")
-        log(lines, f"body tris {len(body_tris)}")
+        log(lines, f"body tris {len(body_tris)} skipped mats {skipped}")
         dots = []
         for _material, corners in body_tris[:40]:
             p0, p1, p2 = (Vector(corner[0]) for corner in corners)

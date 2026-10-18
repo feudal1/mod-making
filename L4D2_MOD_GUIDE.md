@@ -96,6 +96,10 @@
   ＋ left4dead2\materials\mlui2022\ 松散材质 ＋ left4dead2\models\ 松散模型。
   用户提供的状态报告在不同时机会互相矛盾（棋盘假人 / 贴图变了模型没变 / 有贴图没模型），
   复现和归因见「待查」。
+- **换模型与换衣服贴图是同一次安装。** 网格进 addon vpk（`build_misaki_nick.py` 的移植网格、
+  `build.py` 的 PMX 网格、`build_cat_producer.py` 的低模）。衣服 VTF/VMT 由
+  `vpk.install_loose_materials` 写到 `left4dead2\materials\`。三条打包脚本都会打 vpk，
+  并顺手把贴图松散装上；只打进 vpk 的材质引擎不认。
 
 ## 待查
 
@@ -114,7 +118,7 @@
 | 头发/裙子掉到骨盆 | 源独有骨权重被丢 | 用 port_body 的祖先回退（anchor），别直接 drop |
 | 编译报缺 anim/gestures | `$includemodel` 引用的文件不在搜索的 vpk 里 | gestures 在 `update\pak01_dir.vpk`；两个包都搜 |
 | 粉黑棋盘格假人 | 模型文件没被引擎加载（不是贴图问题） | 确认 vpk 挂载（addonlist）＋文件齐全；松散模型 L4D2 不认 |
-| 材质全错但模型形状对 | vpk 材质条目引擎不读（自研 vpk.py 的坑） | 材质同时松散装进 `left4dead2\materials\` |
+| 材质全错但模型形状对 | vpk 材质条目引擎不读（自研 vpk.py 的坑） | 打包脚本已调用 `install_loose_materials`；缺了就再跑一遍对应的 build |
 | steamcmd No subscription | 免费工具也要账号 license | 让用户在 Steam 客户端点装 Authoring Tools（appid 563） |
 | Crowbar 跑了没产物 | 指望命令行反编译 | pywinauto 走 GUI，脚本在 `ptools/l4d2_mod/crowbar_decompile.py` |
 | HLMV 报找不到 gameinfo.txt | -game 参数没带引号（路径含空格被截断） | Start-Process 的 ArgumentList 每项自带引号 |
@@ -125,3 +129,13 @@
 QC/studiomdl/VPK 尾巴，目标 Rochelle，路径是那台机器的（G:\SteamLibrary、D:\blender）。
 如果以后做「MMD 模型 → L4D2」，把它的 `prepare()`（PMX 材质→VTF/VMT）接上本线的
 `port_body` 之后的尾巴即可，骨架映射表在 `fo4_mod/pmx.py` + `l4d2_mod/export_body.py`。
+
+
+## 2026-10-18 祀 / Rochelle 绑定与贴图修复
+
+- 入口：`python -m ptools.l4d2_mod.build_si_producer`；本机源 PMX 在 E:\mod_make，游戏在 G:\SteamLibrary，工作目录 C:\modemake\l4d2_si。
+- PMX 贴图优先按模型内相对路径精确查找，不得让 other tex 的同名图片覆盖 textures；缺失或歧义立即报错。manifest 记录真实来源。
+- mmd_tools 已将 PMX UV 转成 Blender 坐标；写 SMD 直接输出 UV，不能再翻转 V。Blender Source Tools 的 SMD exporter 同样直接写入 loop UV。
+- 保留最多三骨混合权重及手指映射。禁止把全身压成单骨权重，禁止只给上臂做平移，禁止让绑定变换函数直接返回原顶点。
+- 用 PMX 与目标关节的起点、朝向和肢段长度建立绑定变换；第三人称身体和第一人称手臂分别使用各自参考骨架。不要用 Blender 骨轴直接替代 Source 骨轴。法线按逆转置修正。
+- 本次身体 60,586 三角形、手臂 20,727 三角形；两份 QC 编译完成。检查绑定起终点、混合权重归一化、手指权重、有限坐标及材质路径，并查看正侧面渲染。游戏里的持枪、跑动和蹲伏仍须实测。
