@@ -103,8 +103,14 @@ def alpha_mode(path: Path) -> str:
         if low >= 250:
             return "opaque"
         hist = alpha.histogram()
-        partial = sum(hist[16:240])
-        solid = sum(hist[240:])
-        if partial > max(200, int(solid * 0.02)):
+        total = sum(hist) or 1
+        cutout = sum(hist[:16]) / total
+        partial = sum(hist[16:240]) / total
+        # A few antialiased edge pixels are not a see-through material. Source
+        # draws the whole model in the translucent pass once any material is
+        # $translucent, which makes the body look hollow.
+        if cutout < 0.01 and partial < 0.08:
+            return "opaque"
+        if partial > 0.05:
             return "blend"
         return "test"

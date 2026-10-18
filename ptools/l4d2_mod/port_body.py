@@ -23,7 +23,7 @@ import struct
 import sys
 from pathlib import Path
 
-from ptools.l4d2_mod.smd import parse_smd
+from ptools.l4d2_mod.smd import bone_matrices, parse_smd
 
 
 def _mat_mul(a, b):

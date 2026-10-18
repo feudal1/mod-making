@@ -52,24 +52,9 @@ _FINGER = re.compile(r"([左右])(親指|人指|中指|薬指|小指)([0-9０-�
 _DIGIT = {"親指": 0, "人指": 1, "中指": 2, "薬指": 3, "小指": 4}
 _FW = str.maketrans("０１２３４５６７８９", "0123456789")
 _ARM_MARK = ("_UpperArm", "_Forearm", "_Hand", "_Finger")
-_TORSO_MARK = ("Pelvis", "Spine", "Neck", "Head")
 _SKIP_MATS = ("表情", "口内", "目影", "发影", "睫眉", "目白")
 # studiomdl AVs above ~60k tris on this mesh; stay under that ceiling.
 _TARGET = 52000
-
-
-def _is_torso(name: str) -> bool:
-    return any(token in name for token in _TORSO_MARK)
-
-
-def _limb_only(weights) -> bool:
-    return bool(weights) and all(not _is_torso(name) for name, _weight in weights)
-
-
-def collapse_fingers(weights):
-    """Preserve normalized weights for smooth elbows, knees and finger grips."""
-    # Retain joint blends and individual fingers for grip animations.
-    return ranked_weights(dict(weights))
 
 
 def log(lines, msg):
@@ -234,83 +219,6 @@ def _aim(name, heads, parents):
         if delta.length > 1e-4:
             return delta
     return None
-
-
-def _basis(forward, up_hint):
-    axis = forward.normalized()
-    side = axis.cross(up_hint)
-    if side.length < 1e-4:
-        fallback = Vector((1.0, 0.0, 0.0)) if abs(axis.z) > 0.85 else Vector((0.0, 0.0, 1.0))
-        side = axis.cross(fallback)
-    if side.length < 1e-6:
-        return None
-    side.normalize()
-    up = side.cross(axis)
-    return Matrix((axis, up, side)).transposed()
-
-
-def _up_hint(name):
-    if any(token in name for token in ("Thigh", "Calf", "Foot", "Toe", "Pelvis", "Spine", "Neck", "Head")):
-        return Vector((0.0, -1.0, 0.0))
-    return Vector((0.0, 0.0, 1.0))
-
-
-def xform_bone_matrix(mat, scale, yaw, mirror, trans):
-    """Put a Blender bone world matrix into the same Source space as vert_p."""
-    origin = Vector(mat.to_translation())
-    rot = mat.to_3x3()
-    new_origin = Vector(xform_point(tuple(origin), scale, yaw, mirror, trans))
-    cols = []
-    for index in range(3):
-        axis = Vector((rot[0][index], rot[1][index], rot[2][index]))
-        end = Vector(xform_point(tuple(origin + axis), scale, yaw, mirror, trans))
-        cols.append(end - new_origin)
-    if mirror:
-        cols[2] = -cols[2]
-    out = Matrix.Identity(4)
-    for row in range(3):
-        out[row][0] = cols[0][row]
-        out[row][1] = cols[1][row]
-        out[row][2] = cols[2][row]
-        out[row][3] = new_origin[row]
-    return out
-
-
-def build_deltas(src_world, dst_world):
-    """Exact bind transfer: v' = M_dst · M_src⁻¹ · v, same idea as port_body."""
-    deltas = {}
-    for name, src in src_world.items():
-        if name not in dst_world:
-            continue
-        try:
-            deltas[name] = dst_world[name] @ src.inverted()
-        except ValueError:
-            continue
-    return deltas
-
-
-def apply_deltas(pos, normal, weights, deltas):
-    acc_p = Vector((0.0, 0.0, 0.0))
-    acc_n = Vector((0.0, 0.0, 0.0))
-    total = 0.0
-    point = Vector((*pos, 1.0))
-    norm = Vector(normal)
-    for name, weight in weights:
-        delta = deltas.get(name)
-        if delta is None:
-            continue
-        moved = delta @ point
-        acc_p += weight * moved.to_3d()
-        acc_n += weight * (delta.to_3x3() @ norm)
-        total += weight
-    if total <= 1e-6:
-        return pos, normal
-    acc_n /= total
-    if acc_n.length > 1e-8:
-        acc_n.normalize()
-    else:
-        acc_n = Vector((0.0, 0.0, 1.0))
-    return (acc_p / total).to_tuple(), acc_n.to_tuple()
 
 
 def build_frames(src_heads, dst_heads, parents):
@@ -743,9 +651,11 @@ def main():
                 acc[dest] = acc.get(dest, 0.0) + grp.weight
             if not acc:
                 acc["ValveBiped.Bip01_Pelvis"] = 1.0
-            vert_w.append(collapse_fingers(ranked_weights(acc)))
+            vert_w.append(ranked_weights(acc))
         vert_p = [xform_point(tuple(src.matrix_world @ vert.co), scale, yaw, mirror, trans) for vert in mesh.vertices]
         source_proportions = manifest.get("body_binding") == "source_proportions"
+        if not source_proportions:
+            raise ValueError("body_binding must be source_proportions; obsolete body-warp mode was removed")
         if source_proportions:
             # A single uniform transform is allowed; no per-bone body reshaping.
             lift = -min(point[2] for point in vert_p)
@@ -765,7 +675,6 @@ def main():
         body_heads = {name: Vector(item["head"]) for name, item in bones["body"].items()}
         arms_heads = {name: Vector(item["head"]) for name, item in bones["arms"].items()}
         bone_parents = smd_parents(body_ref)
-        body_frames = build_frames(pmx_heads, body_heads, bone_parents)
         arms_frames = build_frames(pmx_heads, arms_heads, bone_parents)
         if source_proportions:
             from pathlib import Path
@@ -870,10 +779,7 @@ def main():
                 # SMD and Blender both use bottom-left UVs. PMX import already flips V.
                 uv = (uv[0], uv[1])
                 weights = vert_w[vid]
-                if source_proportions:
-                    pos, normal = vert_p[vid], rest_normal
-                else:
-                    pos, normal = apply_frames(vert_p[vid], rest_normal, weights, body_frames)
+                pos, normal = vert_p[vid], rest_normal
                 corners.append((pos, normal, uv, weights))
                 if source_proportions:
                     body_shape_error = max(body_shape_error, (Vector(pos) - Vector(vert_p[vid])).length)

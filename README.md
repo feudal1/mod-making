@@ -4,6 +4,7 @@
 
 ## 目录结构
 
+- `ptools/l4d2_mod/` — 求生之路 2 祀角色替换，入口 `build_si_producer.py`；骨架/握枪适配见 `L4D2_MOD_GUIDE.md`
 - `ptools/re4r_mod/` — 生化危机 4 重制版（RE4R）角色 mod：用 MMD PMX 替换里昂，入口 `build_retarget.py`
 - `ptools/mhw_mod/` — 怪猎世界（MHW）角色 mod：MMD PMX / FBX 源写回，入口 `write_back.py` / `write_back_fbx.py`
 - `ptools/endfield_mod/` — 明日方舟：终末地动画（VMD 跑步等）
@@ -21,3 +22,14 @@
 - mod 运行产物、Blender/UE 工程与打包输出仍在各机器的 `C:\modemake\...` 等运行目录，不进本仓库。
 - 原 `code` 仓库命令桥的 `blender` / `ue` 命令组（cmd_wrappers/blender_commands.py、ue_commands.py）
   已随拆分移除；需要时在 ZCode 会话里直接执行本仓库脚本，或按各 GUIDE / SIFU 手册走 HTTP 服务。
+
+## 求生之路 2（本机当前维护入口）
+
+在 `F:\code\mod-making` 下执行：
+
+```powershell
+python -m unittest ptools.l4d2_mod.test_proportions
+python -m ptools.l4d2_mod.build_si_producer
+```
+
+构建会编译并安装游戏 Mod，先核对脚本中的游戏、模型与工具路径。旧锁暝、橘猫、美咲专用构建脚本已移除；当前只维护祀入口，保留共用解析、转换和反编译工具。

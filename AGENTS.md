@@ -10,12 +10,11 @@ re4r_mod / mhw_mod / endfield_mod / blender_skill / blender_server / ue_skill / 
 
 ## 求生之路 2 角色 mod
 
-- 用户说的 **求生之路2 / L4D2 mod** = 角色替换 vpk。两条线都通：**成品 mod 移植**（美咲 bill.vpk →
-  Nick）用 `ptools/l4d2_mod/port_body.py` + `build_misaki_nick.py`；**MMD PMX → Rochelle** 用
-  `ptools/l4d2_mod/build.py`（另一台机器的路径，G:\SteamLibrary）。操作细则、路径和坑见
-  **`L4D2_MOD_GUIDE.md`**。动手前先读指南。Crowbar 没有无头命令行，反编译走 pywinauto GUI；
-  编译器 studiomdl 来自 Steam 的「Left 4 Dead 2 Authoring Tools」（appid 563，匿名装不了）。
-- 本次装机产物：`left4dead2\addons\misaki_nick.vpk`（美咲替换 Nick），用户游戏内核对。
+- 本机唯一维护目录：`F:\code\mod-making`；当前入口为 `python -m ptools.l4d2_mod.build_si_producer`（祀 PMX → Rochelle），测试为 `python -m unittest ptools.l4d2_mod.test_proportions`。
+- 先读 `L4D2_MOD_GUIDE.md`。保留祀原身体比例，骨架适配网格；`si_bind.smd` 与仅位置补偿的 `si_proportions.smd` 必须分开。手掌/手指绑定轴与武器挂点同步。
+- 旧锁暝、橘猫、美咲专用构建入口已清理，不再运行或恢复这些旧脚本。保留 `port_body.py` 中当前校验依赖的 MDL/SMD 解析与通用移植工具，以及 Crowbar、VPK、VTF 工具。
+- 游戏在 `G:\SteamLibrary\steamapps\common\Left 4 Dead 2`，工作目录 `C:\modemake\l4d2_si`，安装产物 `left4dead2\addons\si_rochelle.vpk`。编译器来自已安装的 Authoring Tools；Crowbar 0.74 反编译使用 GUI 自动化。
+- 构建会写入游戏目录。编译、离线校验通过不等于游戏动作验收，最新握枪版本仍需实际持枪/换弹核对。
 
 ## 怪猎世界角色 mod
 

@@ -84,6 +84,28 @@ class VPKArchive:
         return item.preload + payload
 
 
+def install_loose_materials(game: str | Path, files: dict[str, bytes]) -> int:
+    """Install VTF/VMT files as loose materials for this build pipeline.
+
+    Keys may include the materials/ prefix or be relative to that folder.
+    This installation choice does not imply that VPK materials are unsupported.
+    """
+    root = Path(game)
+    written = 0
+    for name, data in files.items():
+        rel = name.replace("\\", "/").lstrip("/")
+        low = rel.lower()
+        if not low.endswith((".vtf", ".vmt")):
+            continue
+        if not low.startswith("materials/"):
+            rel = "materials/" + rel
+        dest = root / Path(rel)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        written += 1
+    return written
+
+
 def write_vpk(path: str | Path, files: dict[str, bytes]) -> None:
     """Write a single-file VPK v1. Keys are slash-separated paths."""
     path = Path(path)
