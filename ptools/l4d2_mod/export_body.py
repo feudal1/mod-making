@@ -433,6 +433,102 @@ def fit_skeleton_to_mesh(header, reference, authored_heads):
     return result, heads
 
 
+def fit_grip_axes(header, reference, heads):
+    """Fit palm/finger bind axes, while shared animations keep native rotations.
+
+    The proportion pose uses the fitted local offsets but native rotations;
+    its rotation delta must remain identity. Mesh vertices never change.
+    """
+    nodes, angles = {}, {}
+    mode = None
+    for line in header:
+        text = line.strip()
+        if text == "nodes":
+            mode = "nodes"
+        elif text.startswith("time "):
+            mode = "frame"
+        elif text == "end":
+            mode = None
+        elif mode == "nodes":
+            index, name, parent = text.split('"')
+            nodes[int(index)] = (name, int(parent))
+        elif mode == "frame":
+            fields = text.split()
+            angles[int(fields[0])] = fields[4:7]
+    native_heads = {name: Vector(item["head"]) for name, item in reference.items()}
+    worlds = {name: mat4(item["m"]) for name, item in reference.items()}
+    for name, point in heads.items():
+        worlds[name].translation = point
+    rotations = {}
+
+    def palm_frame(points, prefix, name):
+        across = points[prefix + "Finger1"] - points[prefix + "Finger4"]
+        child = _CHAIN.get(_suffix(name))
+        child_name = name[:-len(_suffix(name))] + child if child else None
+        if child_name in points:
+            along = points[child_name] - points[name]
+        else:
+            index = next(i for i, pair in nodes.items() if pair[0] == name)
+            parent = nodes[index][1]
+            along = points[name] - points[nodes[parent][0]]
+        along.normalize()
+        across -= along * across.dot(along)
+        if across.length < 1e-5:
+            raise RuntimeError(f"degenerate palm/finger frame: {name}")
+        across.normalize()
+        normal = along.cross(across).normalized()
+        return Matrix((along, across, normal)).transposed()
+
+    for side in ("L", "R"):
+        prefix = f"ValveBiped.Bip01_{side}_"
+        for name in heads:
+            if not name.startswith(prefix) or not (name.endswith("_Hand") or "_Finger" in name):
+                continue
+            authored = palm_frame(heads, prefix, name)
+            native = palm_frame(native_heads, prefix, name)
+            correction = authored @ native.transposed()
+            rotations[name] = correction
+            rotation = correction @ mat4(reference[name]["m"]).to_3x3()
+            worlds[name] = rotation.to_4x4()
+            worlds[name].translation = heads[name]
+    # Transport weapon/clip/bolt descendants in the new palm frame, retaining
+    # the native hand-local grip transform used by every shared weapon animation.
+    for index in sorted(nodes):
+        name, parent = nodes[index]
+        if parent < 0 or name in rotations:
+            continue
+        parent_name = nodes[parent][0]
+        if parent_name in rotations:
+            old_parent = mat4(reference[parent_name]["m"])
+            old_child = mat4(reference[name]["m"])
+            worlds[name] = worlds[parent_name] @ old_parent.inverted() @ old_child
+            rotations[name] = rotations[parent_name]
+    bind_lines, proportion_lines = [], []
+    mode = None
+    for line in header:
+        text = line.strip()
+        bind_line = proportion_line = line
+        if text.startswith("time "):
+            mode = "frame"
+        elif text == "end":
+            mode = None
+        elif mode == "frame":
+            index = int(text.split()[0])
+            name, parent = nodes[index]
+            local = worlds[name] if parent < 0 else worlds[nodes[parent][0]].inverted() @ worlds[name]
+            xyz = " ".join(f"{v:.9f}" for v in local.translation)
+            # Retain the exact native Euler strings on unaffected bones.
+            changed = name in rotations or (parent >= 0 and nodes[parent][0] in rotations)
+            euler = [f"{v:.9f}" for v in local.to_euler("XYZ")] if changed else angles[index]
+            bind_line = f"{index} {xyz} " + " ".join(euler)
+            proportion_line = f"{index} {xyz} " + " ".join(angles[index])
+        bind_lines.append(bind_line)
+        proportion_lines.append(proportion_line)
+    audit = {name: round(math.degrees(rot.to_quaternion().angle), 4)
+             for name, rot in rotations.items() if "_Hand" in name}
+    return bind_lines, proportion_lines, audit
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1 :]
     manifest_path, bones_path, pmx_path, body_ref, body_out, arms_ref, arms_out = argv
@@ -677,14 +773,17 @@ def main():
             output_dir = Path(body_out).parent
             native_header = body_header
             body_header, fitted_heads = fit_skeleton_to_mesh(body_header, bones["body"], pmx_heads)
+            body_header, proportion_header, grip_audit = fit_grip_axes(body_header, bones["body"], fitted_heads)
             (output_dir / "si_native_reference.smd").write_text("\n".join(native_header) + "\n", encoding="utf-8")
-            (output_dir / "si_proportions.smd").write_text("\n".join(body_header) + "\n", encoding="utf-8")
+            (output_dir / "si_bind.smd").write_text("\n".join(body_header) + "\n", encoding="utf-8")
+            (output_dir / "si_proportions.smd").write_text("\n".join(proportion_header) + "\n", encoding="utf-8")
             audit = {
                 "binding": "source_proportions",
                 "uniform_scale": scale,
                 "translation": trans,
                 "heads": {name: list(head) for name, head in fitted_heads.items()},
                 "mapped_heads": {name: list(head) for name, head in pmx_heads.items()},
+                "grip_axis_correction_degrees": grip_audit,
             }
             (output_dir / "si_bind_audit.json").write_text(json.dumps(audit, indent=2), encoding="utf-8")
             log(lines, "body: preserve authored mesh; relocate Source joints; position-only proportion delta")

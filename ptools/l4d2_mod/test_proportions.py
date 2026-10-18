@@ -33,6 +33,18 @@ class ProportionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'position-only'):
             patch_proportion_qc([], self.folder)
 
+    def test_grip_bind_rotation_is_separate_from_autoplay_delta(self):
+        import math
+
+        bind = self.custom.replace('1 2 0 0 0 0 0', f'1 2 0 0 0 0 {math.pi / 2}')
+        (self.folder / 'si_bind.smd').write_text(bind)
+        out = patch_proportion_qc(['$definebone "joint" "root" 1 0 0 0 0 0 0 0 0 0 0 0'], self.folder)
+        self.assertIn('0.000000000 90.000000000 0.000000000', out[0])
+        # The proportion pose retains native angles, while the collider rotates.
+        self.assertEqual((self.folder / 'si_proportions.smd').read_text(), self.custom)
+        physics = (self.folder / 'si_physics.smd').read_text().split('triangles\n')[1]
+        self.assertIn('1 1.000000000 0.000000000 0.000000000', physics)
+
     def test_empty_physics_is_rejected(self):
         (self.folder / 'survivor_producer_physics.smd').write_text(self.native + 'triangles\nend\n')
         with self.assertRaisesRegex(ValueError, 'empty'):

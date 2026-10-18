@@ -19,7 +19,11 @@ def patch_proportion_qc(lines: list[str], folder: Path) -> list[str]:
     for index in nodes:
         if custom[index][3:] != native[index][3:]:
             raise ValueError("survivor proportion delta must be position-only")
-    locals_by_name = {name: custom[index][:3] for index, (name, _) in nodes.items()}
+    bind_path = folder / "si_bind.smd"
+    bind_header, bind_nodes, bind = parse_smd(bind_path) if bind_path.exists() else (header, nodes, custom)
+    if bind_nodes != nodes:
+        raise ValueError("grip bind skeleton must retain native hierarchy")
+    locals_by_name = {name: bind[index] for index, (name, _) in nodes.items()}
     rewritten = []
     for line in lines:
         match = re.match(r'(\s*\$definebone\s+"([^"]+)"\s+"[^"]*"\s+)(.*)', line)
@@ -27,7 +31,12 @@ def patch_proportion_qc(lines: list[str], folder: Path) -> list[str]:
             if match[2] not in locals_by_name:
                 raise ValueError(f"definebone absent from fitted skeleton: {match[2]}")
             fields = match[3].split()
-            fields[:3] = [f"{v:.9f}" for v in locals_by_name[match[2]]]
+            values = locals_by_name[match[2]]
+            fields[:3] = [f"{v:.9f}" for v in values[:3]]
+            index = next(i for i, pair in nodes.items() if pair[0] == match[2])
+            if values[3:] != native[index][3:]:
+                # QC uses pitch/yaw/roll; SMD uses rx/ry/rz radians.
+                fields[3:6] = [f"{math.degrees(values[i]):.9f}" for i in (4, 5, 3)]
             line = match[1] + " ".join(fields)
         # Vanilla helper drivers were authored for different joint locations.
         if line.strip().startswith("$proceduralbones"):
@@ -42,7 +51,7 @@ def patch_proportion_qc(lines: list[str], folder: Path) -> list[str]:
         '$animation "a_si_proportions" "si_proportions.smd" subtract "si_native_reference" 0',
         '$sequence "si_proportions" "a_si_proportions" predelta autoplay',
     ])
-    fit_physics(folder, header, nodes)
+    fit_physics(folder, bind_header, nodes)
     return rewritten
 
 
@@ -51,7 +60,8 @@ def fit_physics(folder: Path, header: list[str], nodes: dict) -> None:
     source = folder / "survivor_producer_physics.smd"
     _, physics_nodes, _ = parse_smd(source)
     old = bone_matrices(source)
-    fitted = bone_matrices(folder / "si_proportions.smd")
+    bind_path = folder / "si_bind.smd"
+    fitted = bone_matrices(bind_path if bind_path.exists() else folder / "si_proportions.smd")
     node_of = {name: index for index, (name, _) in nodes.items()}
     output = list(header) + ["triangles"]
     # Crowbar physics SMDs use rigid v1 vertex lines (nine fields, no links).
@@ -79,13 +89,18 @@ def fit_physics(folder: Path, header: list[str], nodes: dict) -> None:
         output.append(material)
         for parent, point, normal, u, v, weights in corners:
             weights = weights or [(parent, 1.0)]
-            moved = list(point)
+            moved = [0.0, 0.0, 0.0]
+            moved_normal = [0.0, 0.0, 0.0]
             for index, weight in weights:
                 name = physics_nodes[index][0]
+                a, b = old[name]["m"], fitted[name]["m"]
+                local = [sum(a[k][axis] * (point[k] - a[k][3]) for k in range(3)) for axis in range(3)]
+                local_n = [sum(a[k][axis] * normal[k] for k in range(3)) for axis in range(3)]
                 for axis in range(3):
-                    moved[axis] += weight * (fitted[name]["head"][axis] - old[name]["head"][axis])
+                    moved[axis] += weight * (b[axis][3] + sum(b[axis][k] * local[k] for k in range(3)))
+                    moved_normal[axis] += weight * sum(b[axis][k] * local_n[k] for k in range(3))
             links = [(node_of[physics_nodes[index][0]], weight) for index, weight in weights]
-            values = [str(links[0][0])] + [f"{v:.9f}" for v in (*moved, *normal, u, v)]
+            values = [str(links[0][0])] + [f"{v:.9f}" for v in (*moved, *moved_normal, u, v)]
             values += [str(len(links))] + [f"{index} {weight:.9f}" for index, weight in links]
             output.append(" ".join(values))
     output.append("end")
@@ -102,19 +117,41 @@ def validate_compiled_bind(mdl: Path, folder: Path) -> dict:
             digest.update((" ".join(f"{v:.6f}" for v in corner[1]) + "\n").encode("ascii"))
     if shape_audit["mesh_deformation_max"] > 1e-7 or digest.hexdigest() != shape_audit["source_corner_position_sha256"]:
         raise ValueError("body export changed authored mesh positions")
-    expected = bone_matrices(folder / "si_proportions.smd")
+    expected = bone_matrices(folder / "si_bind.smd")
     actual = mdl_bones(mdl)
     errors = {}
     max_error = 0.0
+    max_rotation_error = 0.0
     for name, item in expected.items():
         if name not in actual:
             raise ValueError(f"compiled skeleton missing {name}")
         error = math.dist(item["head"], [actual[name][axis][3] for axis in range(3)])
         max_error = max(max_error, error)
+        rotation_error = max(abs(item["m"][r][c] - actual[name][r][c]) for r in range(3) for c in range(3))
+        max_rotation_error = max(max_rotation_error, rotation_error)
+        if rotation_error > 0.002:
+            raise ValueError(f"compiler changed fitted grip axes: {name} ({rotation_error})")
         if error > 0.002:
             errors[name] = error
     if errors:
         raise ValueError(f"compiler changed fitted joints: {errors}")
+    native = bone_matrices(folder / "si_native_reference.smd")
+
+    def hand_local(hand, child):
+        # Bind frames are rigid: R inverse is its transpose.
+        return [[sum(hand[k][r] * child[k][c] for k in range(3)) for c in range(3)] +
+                [sum(hand[k][r] * (child[k][3] - hand[k][3]) for k in range(3))]
+                for r in range(3)]
+
+    max_grip_error = 0.0
+    for side, weapon in (("L", "ValveBiped.L_weapon_bone"), ("R", "ValveBiped.weapon_bone")):
+        hand = f"ValveBiped.Bip01_{side}_Hand"
+        old = hand_local(native[hand]["m"], native[weapon]["m"])
+        new = hand_local(actual[hand], actual[weapon])
+        error = max(abs(old[r][c] - new[r][c]) for r in range(3) for c in range(4))
+        max_grip_error = max(max_grip_error, error)
+        if error > 0.002:
+            raise ValueError(f"compiled weapon grip transform changed: {side} ({error})")
     data = mdl.read_bytes()
     count, offset = struct.unpack_from("<ii", data, 188)
     found = False
@@ -128,6 +165,8 @@ def validate_compiled_bind(mdl: Path, folder: Path) -> dict:
     if not found:
         raise ValueError("compiled model has no autoplay proportion delta")
     report = {"bones_checked": len(expected), "max_position_error": max_error,
+              "max_rotation_matrix_error": max_rotation_error,
+              "max_weapon_hand_local_error": max_grip_error,
               "mesh_deformation_max": shape_audit["mesh_deformation_max"],
               "autoplay_delta": True, "status": "pass"}
     (folder / "si_compiled_bind_audit.json").write_text(json.dumps(report, indent=2), encoding="utf-8")

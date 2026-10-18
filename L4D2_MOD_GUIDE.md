@@ -144,8 +144,16 @@ QC/studiomdl/VPK 尾巴，目标 Rochelle，路径是那台机器的（G:\SteamL
 ### 祀原比例骨架（替代上一版身体拉伸方案）
 
 - `build_si_producer.py` manifest 设置 `body_binding: source_proportions`。身体顶点只做统一缩放、转向和整体落地，不按骨骼缩放、旋转或平移顶点。
-- `export_body.fit_skeleton_to_mesh` 把原生 Source 骨骼关节点移到祀的关节点；保留原生旋转轴、骨名、层级、顺序。中间 Spine2 插值，辅助骨随父关节移动。
+- `export_body.fit_skeleton_to_mesh` 把原生 Source 骨骼关节点移到祀的关节点；保留躯干/四肢原生旋转轴、骨名、层级、顺序；手掌与手指的 bind 旋转需按祀手型调整（见下）。中间 Spine2 插值，辅助骨随父关节移动。
 - 导出 `si_native_reference.smd` 和 `si_proportions.smd`，两者只允许位置不同，旋转必须相同。`proportions.patch_proportion_qc` 同步 `$definebone` 位置，并添加 subtract 原生参考、predelta autoplay 的位置补偿。不能只改 SMD 头，否则 QC 锁定的 definebone 会覆盖它；也不能缺省动画补偿。
 - 碰撞网格的刚性 v1 SMD 顶点无 links 字段，须按单骨权重解析。空碰撞网格立即报错。碰撞形状按关节位置迁移；ragdoll 使用祀骨架参考。
 - 验收：三项 unittest 覆盖碰撞迁移、空碰撞拒绝、旋转差值拒绝；源顶点与输出位置哈希一致、网格变形量为 0；编译后 79 骨关节位置误差不超过 0.002；编译模型的 proportion sequence 具备 autoplay/delta 标志；VPK 含 phy。每次构建安装前自动核查。
 - 原始身形指 PMX 经既有简化流程后的形状；本次不更改之前的减面设置。静态预览已检查，真实持枪、跑动、蹲伏、脚底 IK 仍以游戏实测为准。
+
+
+### 握枪修复：绑定朝向与比例动画必须分开
+
+- 上版只适配关节点而保留所有原生骨轴，祀的掌向相对原生手掌有约 39.63 度偏差，导致枪柄与手掌错位。`fit_grip_axes` 由手腕→中指根及食指根→小指根建立掌面，分别适配左右手和手指关节轴，不改变网格、体型或肢段长度。
+- `si_bind.smd` / 身体 SMD 保存按祀手型调整的绑定朝向；`si_proportions.smd` 取相同的本地位置、保持原生旋转，以维持位置补偿动画的旋转差值为零。不能再把这两种参考骨架合用。QC definebone 位置/旋转以 bind 为准。
+- 武器、弹匣、枪栓子骨骼按新手掌矩阵整体迁移，保留原生手掌局部的握持变换。碰撞骨架同步刚体旋转。
+- 验证：4 项 unittest；编译 79 骨位置及旋转矩阵；包内武器骨相对手掌矩阵；参考姿态双手掌向对齐；身体顶点位置哈希不变。原版动画的运行时结果仍需进游戏实测。
