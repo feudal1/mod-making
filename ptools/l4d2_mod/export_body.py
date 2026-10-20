@@ -446,6 +446,10 @@ def main():
         manifest = json.load(open(manifest_path, encoding="utf-8"))
         bones = json.load(open(bones_path, encoding="utf-8"))
         by_name = {item["name"]: item["smd"] for item in manifest["materials"]}
+        overrides = manifest.get("bone_overrides") or {}
+        if overrides:
+            DIRECT.update(overrides)
+            log(lines, f"bone overrides {overrides}")
         body_m = {name: mat4(item["m"]) for name, item in bones["body"].items()}
         arms_m = {name: mat4(item["m"]) for name, item in bones["arms"].items()}
         body_header, body_nodes = smd_header(body_ref)

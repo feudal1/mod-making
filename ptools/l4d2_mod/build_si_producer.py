@@ -1,10 +1,11 @@
-"""Build a Left 4 Dead 2 addon that replaces Rochelle with the Endfield Si PMX."""
+"""Build a Left 4 Dead 2 addon that replaces a survivor with a PMX mesh."""
 from __future__ import annotations
 
 import json
 import shutil
 import subprocess
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from ptools.fo4_mod.pmx import PMX
@@ -17,10 +18,66 @@ GAME = Path(r"G:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2")
 STUDIOMDL = Path(r"G:\SteamLibrary\steamapps\common\Left 4 Dead 2\bin\studiomdl.exe")
 BLENDER = Path(r"D:\blender\blender-4.5.9-x64\blender-4.5.9-windows-x64\blender.exe")
 TEXCONV = Path(r"C:\modemake\fo4_suoming\tools\texconv.exe")
-PMX_PATH = Path(r"E:\mod_make\【明日方舟：终末地】祀_by_茶叶味香皂_ea803c2429de15a49d2b457b9cea9738\祀.pmx")
-WORK = Path(r"C:\modemake\l4d2_si")
-MAT = "si"
 EXPORT = Path(__file__).with_name("export_body.py")
+
+
+@dataclass
+class Build:
+    pmx: Path
+    work: Path
+    mat: str
+    body_ref: str
+    body_qc: str
+    body_smd: str
+    body_label: str
+    arms_ref: str
+    arms_qc: str
+    arms_smd: str
+    arms_studio_from: str
+    compiled_body: str
+    compiled_arms: str
+    includes: tuple[str, ...]
+    addon_name: str
+    addon_title: str
+    addon_description: str
+    older: tuple[str, ...] = ()
+    scrub_face: bool = False
+    alpha_policy: str = "si"
+    bone_overrides: dict[str, str] = field(default_factory=dict)
+
+
+SI = Build(
+    pmx=Path(r"E:\mod_make\【明日方舟：终末地】祀_by_茶叶味香皂_ea803c2429de15a49d2b457b9cea9738\祀.pmx"),
+    work=Path(r"C:\modemake\l4d2_si"),
+    mat="si",
+    body_ref="producer_model_merged_patch.smd",
+    body_qc="survivor_producer.qc",
+    body_smd="si.smd",
+    body_label="producer",
+    arms_ref="v_arms_producer_new.smd",
+    arms_qc="v_arms_producer_new.qc",
+    arms_smd="si_arms.smd",
+    arms_studio_from="v_arms_producer_new.smd",
+    compiled_body="models/survivors/survivor_producer",
+    compiled_arms="models/weapons/arms/v_arms_producer_new",
+    includes=(
+        "models/survivors/anim_producer.mdl",
+        "models/survivors/anim_producer.ani",
+        "models/survivors/gestures_producer.mdl",
+        "models/survivors/gestures_producer.ani",
+    ),
+    addon_name="si_rochelle.vpk",
+    addon_title="Si",
+    addon_description="Replace Rochelle with Endfield Si",
+    older=("suoming_rochelle.vpk", "cat_producer.vpk"),
+    scrub_face=True,
+    alpha_policy="si",
+)
+ACTIVE: Build | None = None
+
+
+def cfg() -> Build:
+    return ACTIVE or SI
 
 
 def scrub_face_blush(source: Path, dest: Path) -> Path:
@@ -71,7 +128,8 @@ def find_texture(pmx_dir: Path, relative: str) -> Path | None:
 
 def prepare(pmx_path: Path) -> Path:
     model = PMX(pmx_path)
-    tex_dir = WORK / "install" / "materials" / "models" / "survivors" / MAT
+    build = cfg()
+    tex_dir = build.work / "install" / "materials" / "models" / "survivors" / build.mat
     if tex_dir.exists():
         shutil.rmtree(tex_dir)
     tex_dir.mkdir(parents=True, exist_ok=True)
@@ -90,7 +148,7 @@ def prepare(pmx_path: Path) -> Path:
         # Shadow shells sometimes cite a normal map as their only texture.
         # Drawing that as color paints a blue patch. Hide them.
         if source is not None and source.stem.endswith("_N"):
-            source = WORK / "tex_stage" / "clear.png"
+            source = build.work / "tex_stage" / "clear.png"
             source.parent.mkdir(parents=True, exist_ok=True)
             if not source.is_file():
                 from PIL import Image
@@ -101,11 +159,14 @@ def prepare(pmx_path: Path) -> Path:
         # $translucent, which hollows the body. Keep Si opaque; only iris may
         # use alphatest for the pupil cutout.
         if mode == "blend":
-            mode = "test" if "目" in mat["name"] or "iris" in mat["name"].lower() else "opaque"
-        if mat["name"] in {"体", "发", "Cloth1", "Cloth2", "Cloth1Alpha", "面"}:
+            if build.alpha_policy == "si":
+                mode = "test" if "目" in mat["name"] or "iris" in mat["name"].lower() else "opaque"
+            else:
+                mode = "test"
+        if build.alpha_policy == "si" and mat["name"] in {"体", "发", "Cloth1", "Cloth2", "Cloth1Alpha", "面"}:
             mode = "opaque"
-        if mat["name"] == "面" and source is not None:
-            scrubbed = WORK / "tex_stage" / "face_noblush.png"
+        if build.scrub_face and mat["name"] == "面" and source is not None:
+            scrubbed = build.work / "tex_stage" / "face_noblush.png"
             source = scrub_face_blush(source, scrubbed)
             mode = "opaque"
         key = (str(source).lower() if source else "__white__", mode)
@@ -114,7 +175,7 @@ def prepare(pmx_path: Path) -> Path:
             if source is None:
                 from PIL import Image
 
-                source = WORK / "tex_stage" / "white.png"
+                source = build.work / "tex_stage" / "white.png"
                 source.parent.mkdir(parents=True, exist_ok=True)
                 Image.new("RGB", (4, 4), (255, 255, 255)).save(source)
                 mode = "opaque"
@@ -127,7 +188,7 @@ def prepare(pmx_path: Path) -> Path:
             vmt = [
                 "VertexLitGeneric",
                 "{",
-                f'\t$basetexture "models/survivors/{MAT}/{stem}"',
+                f'\t$basetexture "models/survivors/{build.mat}/{stem}"',
                 "\t$model 1",
                 "\t$nocull 1",
                 "\t$halflambert 1",
@@ -142,25 +203,32 @@ def prepare(pmx_path: Path) -> Path:
             cache[key] = stem
             print(f"{stem} {mode:6} {source.name}")
         materials.append({"name": mat["name"], "smd": cache[key], "alpha": mode, "source": str(source) if source else None})
-    manifest = WORK / "manifest.json"
-    manifest.write_text(json.dumps({"materials": materials, "body_binding": "source_proportions"}, ensure_ascii=False, indent=1), encoding="utf-8")
+    manifest = build.work / "manifest.json"
+    payload = {
+        "materials": materials,
+        "body_binding": "source_proportions",
+        "bone_overrides": build.bone_overrides,
+    }
+    manifest.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
     print("materials", len(materials), "unique", len(cache))
     return manifest
 
 
 def write_bones() -> Path:
-    body = bone_matrices(WORK / "decompile" / "producer_model_merged_patch.smd")
-    arms = bone_matrices(WORK / "decompile_arms" / "v_arms_producer_new.smd")
+    build = cfg()
+    body = bone_matrices(build.work / "decompile" / build.body_ref)
+    arms = bone_matrices(build.work / "decompile_arms" / build.arms_ref)
     head_z = body["ValveBiped.Bip01_Head1"]["head"][2]
     if not 50 < head_z < 70:
         raise RuntimeError(f"body head height looks wrong: {head_z}")
-    path = WORK / "bones.json"
+    path = build.work / "bones.json"
     path.write_text(json.dumps({"body": body, "arms": arms}), encoding="utf-8")
     print("head", round(head_z, 2), "bones", len(body), len(arms))
     return path
 
 
 def export_mesh(manifest: Path, bones: Path) -> None:
+    build = cfg()
     cmd = [
         str(BLENDER),
         "--background",
@@ -169,20 +237,20 @@ def export_mesh(manifest: Path, bones: Path) -> None:
         "--",
         str(manifest),
         str(bones),
-        str(PMX_PATH),
-        str(WORK / "decompile" / "producer_model_merged_patch.smd"),
-        str(WORK / "decompile" / "si.smd"),
-        str(WORK / "decompile_arms" / "v_arms_producer_new.smd"),
-        str(WORK / "decompile_arms" / "si_arms.smd"),
+        str(build.pmx),
+        str(build.work / "decompile" / build.body_ref),
+        str(build.work / "decompile" / build.body_smd),
+        str(build.work / "decompile_arms" / build.arms_ref),
+        str(build.work / "decompile_arms" / build.arms_smd),
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    log = WORK / "blender_log.txt"
+    log = build.work / "blender_log.txt"
     log.write_text(proc.stdout + "\n" + proc.stderr, encoding="utf-8")
-    export_log = WORK / "decompile" / "export_log.txt"
+    export_log = build.work / "decompile" / "export_log.txt"
     log_text = export_log.read_text(encoding="utf-8") if export_log.exists() else ""
     print(log_text)
     failed = proc.returncode != 0 or "Traceback" in log_text or "Traceback" in (proc.stdout or "")
-    if failed or not (WORK / "decompile" / "si.smd").exists():
+    if failed or not (build.work / "decompile" / build.body_smd).exists():
         tail = (proc.stdout + proc.stderr)[-2000:]
         raise RuntimeError(f"blender export failed\n{tail}")
 
@@ -222,7 +290,7 @@ def insert_materials(lines: list[str]) -> list[str]:
     inserted = False
     for line in lines:
         if not inserted and line.strip().startswith("$cdmaterials"):
-            out.append(f'$cdmaterials "models\\survivors\\{MAT}\\"')
+            out.append(f'$cdmaterials "models\\survivors\\{cfg().mat}\\"')
             inserted = True
         out.append(line)
     return out
@@ -230,27 +298,29 @@ def insert_materials(lines: list[str]) -> list[str]:
 
 def patch_body_qc() -> Path:
     from ptools.l4d2_mod.proportions import patch_proportion_qc
-    source = (WORK / "decompile" / "survivor_producer.qc").read_text(encoding="utf-8", errors="replace").splitlines()
+    build = cfg()
+    source = (build.work / "decompile" / build.body_qc).read_text(encoding="utf-8", errors="replace").splitlines()
     lines = excise(source, ('$model ', "$lod ", "$texturegroup ", "$forcephonemecrossfade"))
     patched = []
     for line in lines:
         patched.append(line)
         if line.strip().startswith("$modelname"):
-            patched.append('$body "producer" "si.smd"')
+            patched.append(f'$body "{build.body_label}" "{build.body_smd}"')
             patched.append("$mostlyopaque")
     patched = insert_materials(patched)
-    patched = patch_proportion_qc(patched, WORK / "decompile")
-    dest = WORK / "decompile" / "si.qc"
+    patched = patch_proportion_qc(patched, build.work / "decompile")
+    dest = build.work / "decompile" / "si.qc"
     dest.write_text("\n".join(patched) + "\n", encoding="utf-8")
     return dest
 
 
 def patch_arms_qc() -> Path:
-    text = (WORK / "decompile_arms" / "v_arms_producer_new.qc").read_text(encoding="utf-8", errors="replace")
-    text = text.replace('studio "v_arms_producer_new.smd"', 'studio "si_arms.smd"')
+    build = cfg()
+    text = (build.work / "decompile_arms" / build.arms_qc).read_text(encoding="utf-8", errors="replace")
+    text = text.replace(f'studio "{build.arms_studio_from}"', f'studio "{build.arms_smd}"')
     lines = excise(text.splitlines(), ("$texturegroup ",))
     lines = insert_materials(lines)
-    dest = WORK / "decompile_arms" / "si_arms.qc"
+    dest = build.work / "decompile_arms" / "si_arms.qc"
     dest.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return dest
 
@@ -288,12 +358,7 @@ def gather(relative: str) -> list[tuple[str, Path]]:
 
 
 def stage_includes() -> list[Path]:
-    wanted = {
-        "models/survivors/anim_producer.mdl",
-        "models/survivors/anim_producer.ani",
-        "models/survivors/gestures_producer.mdl",
-        "models/survivors/gestures_producer.ani",
-    }
+    wanted = set(cfg().includes)
     arch = VPKArchive(GAME.parent / "update" / "pak01_dir.vpk")
     by_name = {item.name.lower(): item for item in arch.files}
     created = []
@@ -310,23 +375,24 @@ def stage_includes() -> list[Path]:
 
 def install(models: list[tuple[str, Path]]) -> Path:
     files: dict[str, bytes] = {}
-    info = """\"AddonInfo\"
-{
+    build = cfg()
+    info = f'''"AddonInfo"
+{{
 \taddonSteamAppID 550
-\taddontitle \"Si\"
+\taddontitle "{build.addon_title}"
 \taddonversion 1
-\taddonauthor \"mod-making\"
-\taddonDescription \"Replace Rochelle with Endfield Si\"
-}
-"""
+\taddonauthor "mod-making"
+\taddonDescription "{build.addon_description}"
+}}
+'''
     files["addoninfo.txt"] = info.encode("ascii")
     for relative, path in models:
         files[relative.replace("\\", "/")] = path.read_bytes()
-    mat_root = WORK / "install" / "materials" / "models" / "survivors" / MAT
+    mat_root = build.work / "install" / "materials" / "models" / "survivors" / build.mat
     for item in mat_root.iterdir():
         if item.suffix.lower() in {".vtf", ".vmt"}:
-            files[f"materials/models/survivors/{MAT}/{item.name}"] = item.read_bytes()
-    addon = GAME / "addons" / "si_rochelle.vpk"
+            files[f"materials/models/survivors/{build.mat}/{item.name}"] = item.read_bytes()
+    addon = GAME / "addons" / build.addon_name
     print("loose materials", install_loose_materials(GAME, files))
     write_vpk(addon, files)
     listed = VPKArchive(addon)
@@ -336,13 +402,13 @@ def install(models: list[tuple[str, Path]]) -> Path:
         current = addonlist.read_text(encoding="utf-8", errors="replace")
     else:
         current = '"AddonList"\n{\n}\n'
-    for older in ("suoming_rochelle.vpk", "cat_producer.vpk"):
+    for older in build.older:
         current = current.replace(f'"{older}"\t\t"1"', f'"{older}"\t\t"0"')
         current = current.replace(f'"{older}" "1"', f'"{older}" "0"')
-    if "si_rochelle.vpk" not in current:
+    if build.addon_name not in current:
         current = current.rstrip()
         if current.endswith("}"):
-            current = current[:-1] + '\t"si_rochelle.vpk"\t\t"1"\n}\n'
+            current = current[:-1] + f'\t"{build.addon_name}"\t\t"1"\n}}\n'
     addonlist.write_text(current, encoding="utf-8")
     for _relative, path in models:
         path.unlink(missing_ok=True)
@@ -350,7 +416,8 @@ def install(models: list[tuple[str, Path]]) -> Path:
 
 
 def main() -> None:
-    manifest = prepare(PMX_PATH)
+    build = cfg()
+    manifest = prepare(build.pmx)
     bones = write_bones()
     export_mesh(manifest, bones)
     staged = stage_includes()
@@ -359,8 +426,8 @@ def main() -> None:
         compile_qc(patch_arms_qc())
         from ptools.l4d2_mod.proportions import validate_compiled_bind
 
-        print(validate_compiled_bind(GAME / "models/survivors/survivor_producer.mdl", WORK / "decompile"))
-        models = gather("models/survivors/survivor_producer") + gather("models/weapons/arms/v_arms_producer_new")
+        print(validate_compiled_bind(GAME / f"{build.compiled_body}.mdl", build.work / "decompile"))
+        models = gather(build.compiled_body) + gather(build.compiled_arms)
         install(models)
     finally:
         for path in staged:

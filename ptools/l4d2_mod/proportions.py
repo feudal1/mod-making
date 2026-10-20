@@ -41,12 +41,12 @@ def patch_proportion_qc(lines: list[str], folder: Path) -> list[str]:
         # Vanilla helper drivers were authored for different joint locations.
         if line.strip().startswith("$proceduralbones"):
             continue
-        line = line.replace('"survivor_producer_anims\\ragdoll.smd"', '"si_proportions.smd"')
-        line = line.replace('"survivor_producer_physics.smd"', '"si_physics.smd"')
+        line = re.sub(r'"[^"]*ragdoll\.smd"', '"si_proportions.smd"', line)
+        line = re.sub(r'"[^"]*physics\.smd"', '"si_physics.smd"', line)
         rewritten.append(line)
     rewritten.extend([
         '',
-        '// Position-only offsets preserve Si proportions under shared animations.',
+        '// Position-only offsets preserve authored proportions under shared animations.',
         '$sequence "si_native_reference" "si_native_reference.smd" fps 1',
         '$animation "a_si_proportions" "si_proportions.smd" subtract "si_native_reference" 0',
         '$sequence "si_proportions" "a_si_proportions" predelta autoplay',
@@ -57,7 +57,14 @@ def patch_proportion_qc(lines: list[str], folder: Path) -> list[str]:
 
 def fit_physics(folder: Path, header: list[str], nodes: dict) -> None:
     """Translate each collider onto the corresponding fitted joint."""
-    source = folder / "survivor_producer_physics.smd"
+    named = folder / "survivor_producer_physics.smd"
+    if named.exists():
+        source = named
+    else:
+        matches = [path for path in folder.glob("*physics.smd") if path.name != "si_physics.smd"]
+        if len(matches) != 1:
+            raise ValueError(f"expected one collision SMD, found {matches}")
+        source = matches[0]
     _, physics_nodes, _ = parse_smd(source)
     old = bone_matrices(source)
     bind_path = folder / "si_bind.smd"
