@@ -22,7 +22,8 @@ class ProportionTests(unittest.TestCase):
         lines = ['$definebone "joint" "root" 1 0 0 0 0 0 0 0 0 0 0 0']
         out = patch_proportion_qc(lines, self.folder)
         self.assertIn('2.000000000 0.000000000 0.000000000', out[0])
-        self.assertTrue(any('predelta autoplay' in line for line in out))
+        self.assertTrue(any('delta autoplay' in line for line in out))
+        self.assertFalse(any('predelta' in line for line in out))
         self.assertTrue(any('subtract "si_native_reference" 0' in line for line in out))
         physics = (self.folder / 'si_physics.smd').read_text().split('triangles\n')[1]
         self.assertEqual(physics.count('\n'), 5)

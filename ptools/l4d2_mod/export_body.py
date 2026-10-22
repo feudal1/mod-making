@@ -342,10 +342,13 @@ def fit_skeleton_to_mesh(header, reference, authored_heads):
 
 
 def fit_grip_axes(header, reference, heads):
-    """Fit palm/finger bind axes, while shared animations keep native rotations.
+    """Fit bind axes, while shared animations keep native rotations.
 
-    The proportion pose uses the fitted local offsets but native rotations;
-    its rotation delta must remain identity. Mesh vertices never change.
+    Upper arm and forearm binds take the model's A-pose direction. Idle
+    animations still use the survivor's hanging rotations, so the arms swing
+    down beside the legs without resizing the mesh. Palm and finger binds
+    keep the authored grip. The proportion pose uses the fitted local offsets
+    but native rotations; its rotation delta must remain identity.
     """
     nodes, angles = {}, {}
     mode = None
@@ -368,6 +371,23 @@ def fit_grip_axes(header, reference, heads):
     for name, point in heads.items():
         worlds[name].translation = point
     rotations = {}
+    parents = {
+        name: nodes[parent][0] if parent >= 0 else None
+        for name, parent in nodes.values()
+    }
+    for name in heads:
+        if not (name.endswith("_UpperArm") or name.endswith("_Forearm")):
+            continue
+        authored = _aim(name, heads, parents)
+        native_aim = _aim(name, native_heads, parents)
+        if authored is None or native_aim is None or authored.length < 1e-4 or native_aim.length < 1e-4:
+            continue
+        # Point the bind axis along the mesh, and let survivor rotations hang it.
+        correction = native_aim.rotation_difference(authored).to_matrix().to_3x3()
+        rotations[name] = correction
+        rotation = correction @ mat4(reference[name]["m"]).to_3x3()
+        worlds[name] = rotation.to_4x4()
+        worlds[name].translation = heads[name]
 
     def palm_frame(points, prefix, name):
         across = points[prefix + "Finger1"] - points[prefix + "Finger4"]
@@ -433,7 +453,8 @@ def fit_grip_axes(header, reference, heads):
         bind_lines.append(bind_line)
         proportion_lines.append(proportion_line)
     audit = {name: round(math.degrees(rot.to_quaternion().angle), 4)
-             for name, rot in rotations.items() if "_Hand" in name}
+             for name, rot in rotations.items()
+             if any(token in name for token in ("_Hand", "_UpperArm", "_Forearm"))}
     return bind_lines, proportion_lines, audit
 
 
@@ -528,7 +549,8 @@ def main():
         tri = src.modifiers.new("Triangulate", "TRIANGULATE")
         bpy.ops.object.modifier_apply(modifier=tri.name)
         count = len(src.data.vertices)
-        if count > _TARGET:
+        target = int(manifest.get("vertex_budget") or _TARGET)
+        if count > target:
             # Prefer chewing hair/head verts so cloth UV islands stay intact.
             keep = src.vertex_groups.new(name="decimate_ok")
             hair_mats = set()
@@ -539,7 +561,8 @@ def main():
                 mmd = getattr(material, "mmd_material", None)
                 if mmd is not None and getattr(mmd, "name_j", ""):
                     names.insert(0, mmd.name_j)
-                if any(token in name for name in names for token in ("发", "髪", "Hair")):
+                tokens = ("发", "髪", "Hair", "Bangs", "刘海") if manifest.get("decimate_group") == "cloth" else ("发", "髪", "Hair")
+                if any(token in name for name in names for token in tokens):
                     hair_mats.add(index)
             weights = [0.0] * len(src.data.vertices)
             for poly in src.data.polygons:
@@ -549,17 +572,19 @@ def main():
             for vid, weight in enumerate(weights):
                 if weight > 0:
                     keep.add([vid], 1.0, "REPLACE")
+            protect_hair = manifest.get("decimate_group") == "cloth"
             dec = src.modifiers.new("Decimate", "DECIMATE")
-            dec.ratio = max(0.55, _TARGET / count)
+            dec.ratio = max(0.35, target / count)
             dec.vertex_group = keep.name
-            # Only dissolve verts in the group (hair/face), leave cloth alone.
-            dec.invert_vertex_group = False
+            # Weight 1 on hair. Default dissolves that group and keeps cloth.
+            # "cloth" inverts it so the back of the head is not collapsed away.
+            dec.invert_vertex_group = protect_hair
             bpy.ops.object.modifier_apply(modifier=dec.name)
-            log(lines, f"decimate hair-first {count} -> {len(src.data.vertices)} hair_mats {sorted(hair_mats)}")
-            if len(src.data.vertices) > _TARGET * 1.08:
+            log(lines, f"decimate {'cloth' if protect_hair else 'hair-first'} {count} -> {len(src.data.vertices)} hair_mats {sorted(hair_mats)}")
+            if not protect_hair and len(src.data.vertices) > target * 1.08:
                 # Still over budget: light global pass.
                 dec2 = src.modifiers.new("Decimate2", "DECIMATE")
-                dec2.ratio = _TARGET / len(src.data.vertices)
+                dec2.ratio = target / len(src.data.vertices)
                 bpy.ops.object.modifier_apply(modifier=dec2.name)
                 log(lines, f"decimate fallback -> {len(src.data.vertices)}")
         else:
@@ -592,7 +617,12 @@ def main():
         pmx_foot_z = min(pmx["lfoot"].z, pmx["rfoot"].z)
         height = src_head[2] - foot_z
         pmx_height = pmx["head"].z - pmx_foot_z
-        scale = height / pmx_height if pmx_height else 1.0
+        # MMD: 1 PMX unit = 0.08 m. Source: 1 unit = 1 inch.
+        # "model" keeps that height. "survivor" stretches it onto the slot's head.
+        if manifest.get("height_scale") == "model":
+            scale = 0.08 / 0.0254
+        else:
+            scale = height / pmx_height if pmx_height else 1.0
 
         def score_of(yaw, mirror):
             foot = xform_point((0, 0, pmx_foot_z), scale, yaw, mirror, (0, 0, 0))
@@ -810,8 +840,9 @@ def main():
             if max(abs(min(xs)), abs(max(xs)), abs(min(ys)), abs(max(ys)), abs(min(zs)), abs(max(zs))) > 400:
                 raise RuntimeError("viewmodel retarget left the arm mesh far from the origin")
         log(lines, f"body tris {len(body_tris)} skipped mats {skipped}")
+        step = max(1, len(body_tris) // 80)
         dots = []
-        for _material, corners in body_tris[:40]:
+        for _material, corners in body_tris[::step]:
             p0, p1, p2 = (Vector(corner[0]) for corner in corners)
             geom = (p1 - p0).cross(p2 - p0)
             stored = Vector(corners[0][1])
@@ -820,6 +851,13 @@ def main():
             dots.append(geom.normalized().dot(stored.normalized()))
         mean_dot = sum(dots) / len(dots) if dots else 0.0
         log(lines, f"winding dot {mean_dot:.3f}")
+        # Some PMX imports keep authored normals but wind loops the other way.
+        # Positions and normals stay; only the loop order is reversed.
+        if mean_dot < -0.3:
+            body_tris = [(material, list(reversed(corners))) for material, corners in body_tris]
+            arm_tris = [(material, list(reversed(corners))) for material, corners in arm_tris]
+            mean_dot = -mean_dot
+            log(lines, f"reversed winding to match authored normals {mean_dot:.3f}")
         if mean_dot < 0.3:
             raise RuntimeError(f"faces are inside out (winding dot {mean_dot:.3f})")
         if not body_tris or not arm_tris:

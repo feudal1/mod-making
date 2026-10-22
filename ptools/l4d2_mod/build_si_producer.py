@@ -14,10 +14,10 @@ from ptools.l4d2_mod.vpk import VPKArchive, install_loose_materials, write_vpk
 from ptools.l4d2_mod.vtf import alpha_mode, write_vtf
 
 
-GAME = Path(r"G:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2")
-STUDIOMDL = Path(r"G:\SteamLibrary\steamapps\common\Left 4 Dead 2\bin\studiomdl.exe")
-BLENDER = Path(r"D:\blender\blender-4.5.9-x64\blender-4.5.9-windows-x64\blender.exe")
-TEXCONV = Path(r"C:\modemake\fo4_suoming\tools\texconv.exe")
+GAME = Path(r"F:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2")
+STUDIOMDL = Path(r"F:\SteamLibrary\steamapps\common\Left 4 Dead 2\bin\studiomdl.exe")
+BLENDER = Path(r"C:\modemake\tools\blender-4.2.23-windows-x64\blender.exe")
+TEXCONV = Path(r"C:\modemake\tools\texconv.exe")
 EXPORT = Path(__file__).with_name("export_body.py")
 
 
@@ -44,6 +44,10 @@ class Build:
     scrub_face: bool = False
     alpha_policy: str = "si"
     bone_overrides: dict[str, str] = field(default_factory=dict)
+    skip_materials: tuple[str, ...] = ()
+    height_from_model: bool = False
+    vertex_budget: int | None = None
+    decimate_group: str = "hair"
 
 
 SI = Build(
@@ -135,7 +139,7 @@ def prepare(pmx_path: Path) -> Path:
     tex_dir.mkdir(parents=True, exist_ok=True)
     cache: dict[tuple[str, str], str] = {}
     materials = []
-    skip_names = {"表情", "口内", "目影", "发影", "睫眉", "目白"}
+    skip_names = {"表情", "口内", "目影", "发影", "睫眉", "目白", *build.skip_materials}
     for index, mat in enumerate(model.materials):
         if mat["name"] in skip_names:
             materials.append({"name": mat["name"], "smd": "skip", "alpha": "skip"})
@@ -207,7 +211,10 @@ def prepare(pmx_path: Path) -> Path:
     payload = {
         "materials": materials,
         "body_binding": "source_proportions",
+        "height_scale": "model" if build.height_from_model else "survivor",
         "bone_overrides": build.bone_overrides,
+        "vertex_budget": build.vertex_budget,
+        "decimate_group": build.decimate_group,
     }
     manifest.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
     print("materials", len(materials), "unique", len(cache))

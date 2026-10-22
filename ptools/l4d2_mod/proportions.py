@@ -49,7 +49,10 @@ def patch_proportion_qc(lines: list[str], folder: Path) -> list[str]:
         '// Position-only offsets preserve authored proportions under shared animations.',
         '$sequence "si_native_reference" "si_native_reference.smd" fps 1',
         '$animation "a_si_proportions" "si_proportions.smd" subtract "si_native_reference" 0',
-        '$sequence "si_proportions" "a_si_proportions" predelta autoplay',
+        # Survivor animations replace bone positions. predelta is applied first and then
+        # overwritten, which stretches the player back to the original skeleton.
+        # A post delta keeps the fitted bone lengths after that replacement.
+        '$sequence "si_proportions" "a_si_proportions" delta autoplay',
     ])
     fit_physics(folder, bind_header, nodes)
     return rewritten
