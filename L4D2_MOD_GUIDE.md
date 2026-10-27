@@ -173,6 +173,20 @@ QC 的 `$definebone` 以绑定参考为准；动画差值以比例参考为准�
 
 历史上本项目自研 VPK 打包曾出现材质加载异常，当前安装脚本附带写入松散材质作为兼容处理。**这不证明 L4D2 普遍不能从 VPK 加载材质，也不证明所有环境都忽略松散模型。** 应结合打包工具、搜索路径、挂载顺序及文件冲突复现定位。
 
+## 发布到下载站（feudalmodmake.ifree.page）
+
+构建验收通过后一条命令发布到个人 mod 站，列表页自动更新：
+
+```powershell
+$env:IFREE_FTP_USER="if0_42404313"; $env:IFREE_FTP_PASS="<同 python-tools db_sync/api_db_proxy.php>"
+python -m ptools.l4d2_mod.upload_mod "G:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2\addons\luokexi_rochelle.vpk" --game "Left 4 Dead 2" --title "洛克茜 Luokexi"
+```
+
+- 站点是 InfinityFree 同账号下的 `*.ifree.page` 子域，FTP 根目录建同名目录即可路由，不用进控制面板。
+- 大于 9MiB 自动切分卷，远端 `modsite/dl.php` 按序合流（绕开 10MB 静态文件限制，方案与实测见 python-tools `infinityfree_website/大文件下载方案.md`）。
+- 页面与下载只能用浏览器访问（JS 反爬挡脚本/IDM）；列表页标注 SHA-256 供校验。
+
+
 紫黑棋盘格也不能单独判定为“模型未加载”：应区分模型外形是否正确、是否使用了错误占位模型，以及材质是否缺失。
 
 ## 8. 验收分三层
