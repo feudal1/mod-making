@@ -18,10 +18,18 @@ for suffix, code in [('001', '001_0000'), ('038', '038_0020')]:
 support.OUT = os.path.join(ROOT, 'mod', 'nativePC', 'pl', 'f_equip')
 support.LOGS = os.path.join(ROOT, 'logs')
 original_bone_map = wb.bone_map
+skirt_vertex_ids = set()
 def bone_map():
+    global skirt_vertex_ids
     mapping, ignored = original_bone_map()
     for obj in bpy.data.objects:
         if obj.type == 'MESH':
+            group_ids = {group.index for group in obj.vertex_groups
+                         if group.name.startswith(('dayi_', 'qun_'))}
+            for vertex in obj.data.vertices:
+                if any(group.group in group_ids and group.weight > 0.001
+                       for group in vertex.groups):
+                    skirt_vertex_ids.add(vertex.index)
             for group in obj.vertex_groups:
                 if group.name.startswith(('dayi_', 'qun_')):
                     mapping[group.name] = 'MhBone_013'
@@ -70,12 +78,13 @@ def adapt_armature(arm, source, unit_scale, source_pelvis, target_pelvis,
         '肩.L': 'MhBone_005', '腕.L': 'MhBone_006', 'ひじ.L': 'MhBone_007',
         '手首.L': 'MhBone_008', '肩.R': 'MhBone_009', '腕.R': 'MhBone_010',
         'ひじ.R': 'MhBone_011', '手首.R': 'MhBone_012',
-        '足D.L': 'MhBone_014', 'ひざD.L': 'MhBone_015',
-        '足首D.L': 'MhBone_016', '足先EX.L': 'MhBone_017',
-        '足D.R': 'MhBone_018', 'ひざD.R': 'MhBone_019',
-        '足首D.R': 'MhBone_020', '足先EX.R': 'MhBone_021',
     }
     bpy.context.view_layer.objects.active = arm
+    game_leg_rest = {}
+    for name in [f'MhBone_{i:03d}' for i in range(14, 31)]:
+        bone = arm.data.bones.get(name)
+        if bone:
+            game_leg_rest[name] = (bone.head_local.copy(), bone.tail_local.copy())
     bpy.ops.object.mode_set(mode='EDIT')
     for bone in arm.data.edit_bones:
         bone.head.z += z_offset
@@ -90,6 +99,11 @@ def adapt_armature(arm, source, unit_scale, source_pelvis, target_pelvis,
                                   unit_scale, pivot, factor, z_offset)
         dst.tail = source_to_game(src.tail, source, source_pelvis, target_pelvis,
                                   unit_scale, pivot, factor, z_offset)
+    for name, (head, tail) in game_leg_rest.items():
+        dst = arm.data.edit_bones.get(name)
+        if dst:
+            dst.use_connect = False
+            dst.head, dst.tail = head, tail
     bpy.ops.object.mode_set(mode='OBJECT')
     bpy.context.view_layer.update()
     return {bone.name: (arm.matrix_world @ bone.head_local,
@@ -111,6 +125,9 @@ def fit_joints(mesh, arm):
     # Measure the central scalp, excluding halo and the off-centre ribbon.
     center_head = [mesh.data.vertices[i].co.z for i in crown_ids if abs(mesh.data.vertices[i].co.x) < 0.045]
     if not center_head: raise RuntimeError('Missing scalp measurement')
+    if skirt_vertex_ids:
+        wb.rigid_bind(mesh, skirt_vertex_ids, 'MhBone_013')
+        wb.log(f'Plana skirt panels rigid-bound to pelvis {len(skirt_vertex_ids)}')
     sole = min(v.co.z for v in mesh.data.vertices)
     crown = max(center_head)
     height = max(v.co.z for v in mesh.data.vertices) - min(v.co.z for v in mesh.data.vertices)
