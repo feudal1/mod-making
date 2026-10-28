@@ -60,7 +60,7 @@ def main():
     for mat in material.materialList:
         if mat.matInfo.materialName!='Ch_Wp_Mt__2': continue
         for resource in mat.resourceDict.values():
-            if resource['name']=='tEmissiveMap__disclosure': resource['value']=r'wponeone001modone001_EM'
+            if resource['name']=='tEmissiveMap__disclosure': resource['value']=chr(92).join(['wp','one','one001','mod','one001_EM'])
             for name,prop in resource.get('prop',{}).items():
                 if name=='fEmissiveMapFactor__uiColor': prop[0]=[8.,8.,8.]
                 if name=='fMetalic__uiUNorm': prop[0]=0.
