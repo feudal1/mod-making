@@ -2,8 +2,8 @@
 """爱丽丝（Tripo FBX）写回女猎人身体。
 
 源是单网格、单贴图、T 姿的自动骨架，骨名是 L_/R_ + Twist，不是 PMX 也不是 Bip001。
-网格先转到女猎人朝向（脸朝 -Y，角色左侧在 -X），再按头到骨盆对齐，
-腿只拉 Z 到原版脚尖。不要拉长腿骨，不要逆蒙皮手臂。
+网格先转到女猎人朝向（脸朝 -Y，角色左侧在 -X），再按头到骨盆统一换算单位。
+保留源短腿比例，整个人落地并让腿关节适配网格；不要单独拉长腿。
 
   blender --background --factory-startup --python write_back_alice.py
 """
@@ -15,6 +15,7 @@ from math import isfinite, radians
 import bmesh
 import bpy
 from mathutils import Matrix, Vector
+from mathutils.kdtree import KDTree
 
 sys.stdout.reconfigure(encoding="utf-8")
 sys.path.insert(0, r"E:\code\mod-making\ptools\mhw_mod")
@@ -314,10 +315,10 @@ def bind_torso(mesh, arm, arm_ids, leg_ids, seeds):
     log(f"torso bind chest {len(chest_verts)} pelvis {len(pelvis_verts)}")
 
 
-def fit_legs_to_ground(mesh, arm):
-    """腿拉到脚尖，大腿绑大腿，小腿和脚绑小腿。脚掌保持原来的厚度。
+def fit_legs_to_ground(mesh, arm, source_joints):
+    """保留腿部几何，大腿绑大腿，小腿和脚绑小腿。
 
-    只动大腿骨头以下的点。帽子和肚子如果被写进腿骨，先拿回来。
+    只重绑腿部的点。帽子和肚子如果被写进腿骨，先拿回来。
     """
     sides = (
         ("MhBone_014", "MhBone_015", "MhBone_016", "MhBone_017"),
@@ -330,7 +331,7 @@ def fit_legs_to_ground(mesh, arm):
     leg_ids = set()
     for thigh, shin, ankle, toe in sides:
         pivot_z = arm.data.bones[thigh].head_local.z
-        knee_z = arm.data.bones[shin].head_local.z
+        knee_z = source_joints[shin].z
         toe_z = arm.data.bones[toe].head_local.z
         log(f"leg bone {thigh} pivot {pivot_z:.3f} knee {knee_z:.3f} toe {toe_z:.3f}")
         tagged = [v for v in mesh.data.vertices if dominant(v) in {thigh, shin, ankle, toe}]
@@ -358,23 +359,8 @@ def fit_legs_to_ground(mesh, arm):
             log(f"skip {thigh} verts {len(verts)}")
             continue
         leg_ids.update(v.index for v in verts)
-        sole = min(v.co.z for v in verts)
-        top = max(v.co.z for v in verts)
-        span = sole - top
-        stretch_pivot = top
-        log(f"leg span {thigh} top {top:.3f} sole {sole:.3f} span {span:.3f} stretch_pivot {stretch_pivot:.3f}")
-        foot_reach = 0.10
-        foot_rel = {v.index: v.co.z - sole for v in verts if v.co.z <= sole + foot_reach}
-        factor = (toe_z - stretch_pivot) / span if abs(span) > 1e-5 else 1.0
-        if abs(factor - 1.0) > 0.005:
-            for vert in verts:
-                vert.co.z = stretch_pivot + (vert.co.z - stretch_pivot) * factor
-            log(f"leg z-only {thigh} {factor:.3f} sole {sole:.3f} -> {toe_z:.3f} n {len(verts)}")
-        if foot_rel:
-            for vert in verts:
-                if vert.index in foot_rel:
-                    vert.co.z = toe_z + foot_rel[vert.index]
-            log(f"foot kept {len(foot_rel)} thick {foot_reach:.2f}")
+        log(f"leg preserved {thigh} z {min(v.co.z for v in verts):.3f}.."
+            f"{max(v.co.z for v in verts):.3f} factor 1.000 knee {knee_z:.3f}")
         band = 0.04
         buckets = {thigh: [], shin: [], "blend": []}
         for vert in verts:
@@ -401,6 +387,58 @@ def fit_legs_to_ground(mesh, arm):
         log(f"skin {thigh} n {len(verts)} thigh {len(buckets[thigh])} "
             f"blend {len(buckets['blend'])} shin {len(buckets[shin])}")
     return leg_ids
+
+
+def fit_short_leg_skeleton(arm, source_joints, ground_offset):
+    """Move rest pivots onto the source legs, retaining native axes and hierarchy.
+
+    Upper body pivots follow the same ground translation as the whole mesh.
+    Helpers follow their nearest adapted leg ancestor rather than staying behind.
+    """
+    shifts = {}
+    original = {b.name: b.matrix_local.copy() for b in arm.data.bones}
+    # Native helper pivots sit at the corresponding joint, even when their
+    # parent is the preceding segment (or the pelvis for the thigh helper).
+    helpers = {"MhBone_074": "MhBone_014", "MhBone_075": "MhBone_015",
+               "MhBone_084": "MhBone_016", "MhBone_076": "MhBone_018",
+               "MhBone_077": "MhBone_019", "MhBone_085": "MhBone_020"}
+    for bone in arm.data.bones:
+        ancestor = arm.data.bones[helpers[bone.name]] if bone.name in helpers else bone
+        while ancestor and ancestor.name not in source_joints:
+            ancestor = ancestor.parent
+        if ancestor:
+            shifts[bone.name] = source_joints[ancestor.name] - ancestor.head_local
+        else:
+            shifts[bone.name] = Vector((0, 0, 0))
+        # Keep the animation root and independent control roots at native origin.
+        if bone.parent is not None:
+            shifts[bone.name].z += ground_offset
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    # Disconnect before moving any parent so connected children cannot be moved twice.
+    for bone in arm.data.edit_bones:
+        bone.use_connect = False
+    for bone in arm.data.edit_bones:
+        bone.head += shifts[bone.name]
+        bone.tail += shifts[bone.name]
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.context.view_layer.update()
+    for bone in arm.data.bones:
+        before = original[bone.name]
+        if any(abs(bone.matrix_local[r][c] - before[r][c]) > 1e-5
+               for r in range(3) for c in range(3)):
+            raise RuntimeError(f"bone axis changed: {bone.name}")
+    for name, point in source_joints.items():
+        expected = point + Vector((0, 0, ground_offset))
+        if (arm.data.bones[name].head_local - expected).length > 1e-5:
+            raise RuntimeError(f"leg pivot mismatch: {name}")
+    for thigh, shin, ankle in (("MhBone_014", "MhBone_015", "MhBone_016"),
+                               ("MhBone_018", "MhBone_019", "MhBone_020")):
+        thigh_length = (arm.data.bones[shin].head_local - arm.data.bones[thigh].head_local).length
+        shin_length = (arm.data.bones[ankle].head_local - arm.data.bones[shin].head_local).length
+        if thigh_length >= 0.4 or shin_length >= 0.36:
+            raise RuntimeError("source leg adaptation unexpectedly lengthened the hunter legs")
+        log(f"short-leg skeleton {thigh} thigh {thigh_length:.3f} shin {shin_length:.3f}")
 
 
 def seal_hair_and_body(mesh, arm_ids, leg_ids, seeds):
@@ -557,6 +595,65 @@ def blend_abdomen(mesh):
     if count < 100:
         raise RuntimeError(f"abdomen selection too small: {count}")
     log(f"abdomen pelvis-chest smooth blend {count}")
+
+
+def blend_leg_hips(mesh, source_joints, selection_shift):
+    """Blend upper leg weights into the same torso weights used at the seam."""
+    names = {g.index: g.name for g in mesh.vertex_groups}
+    count = 0
+    for vert in mesh.data.vertices:
+        weights = {names[g.group]: g.weight for g in vert.groups if g.weight > 0}
+        thigh = next((name for name in ("MhBone_014", "MhBone_018") if name in weights), None)
+        if thigh is None:
+            continue
+        hip_z = source_joints[thigh].z - selection_shift
+        torso = min(1.0, max(0.0, (vert.co.z - hip_z + 0.08) / 0.16))
+        torso = torso * torso * (3.0 - 2.0 * torso)
+        if torso <= 0:
+            continue
+        chest = min(1.0, max(0.0, (vert.co.z + 0.18) / 0.42))
+        chest = chest * chest * (3.0 - 2.0 * chest)
+        for group in list(vert.groups):
+            mesh.vertex_groups[group.group].remove([vert.index])
+        for name, weight in weights.items():
+            if weight * (1.0 - torso) > 1e-6:
+                mesh.vertex_groups[name].add([vert.index], weight * (1.0 - torso), "REPLACE")
+        for name, weight in (("MhBone_013", torso * (1.0 - chest)),
+                             ("MhBone_002", torso * chest)):
+            if weight > 1e-6:
+                mesh.vertex_groups[name].add([vert.index], weight, "ADD")
+        count += 1
+    log(f"hip transition to torso {count}")
+    # Tripo has split vertices along the suit panels.  Smooth spatially across
+    # those seams as well as connected edges, without moving any geometry.
+    vertices = [v for v in mesh.data.vertices if -0.32 < v.co.z < 0.08]
+    tree = KDTree(len(vertices))
+    for index, vert in enumerate(vertices):
+        tree.insert(vert.co, index)
+    tree.balance()
+    values = [{names[g.group]: g.weight for g in v.groups if g.weight > 0} for v in vertices]
+    neighbors = [tree.find_range(v.co, 0.045) for v in vertices]
+    for _ in range(4):
+        averaged = []
+        for local in neighbors:
+            combined = {}
+            total = 0.0
+            for _, index, distance in local:
+                influence = (1.0 - distance / 0.045) ** 2
+                total += influence
+                for name, weight in values[index].items():
+                    combined[name] = combined.get(name, 0.0) + weight * influence
+            averaged.append({name: weight / total for name, weight in combined.items()})
+        values = averaged
+    for vert, weights in zip(vertices, values):
+        for group in list(vert.groups):
+            mesh.vertex_groups[group.group].remove([vert.index])
+        # The export format accepts four influences per vertex.
+        strongest = sorted(weights.items(), key=lambda item: item[1], reverse=True)[:4]
+        total = sum(weight for _, weight in strongest)
+        for name, weight in strongest:
+            mesh.vertex_groups[name].add([vert.index], weight / total, "REPLACE")
+    log(f"hip panel seam weights smoothed {len(vertices)}")
 
 
 def hide_hair(mesh, arm):
@@ -737,7 +834,7 @@ def weight_report(mesh):
     log("weights " + ", ".join(f"{name}:{count}" for count, name in rows[:14]))
 
 
-def verify_export(path, reference):
+def verify_export(path, reference, expected_mesh=None):
     """回读实际 mod3，拒绝头部塌陷、退化面和丢失的权重/骨架。"""
     objects = wb.import_mod3(path, clear=False)
     arm = next(o for o in objects if o.type == "ARMATURE")
@@ -746,16 +843,26 @@ def verify_export(path, reference):
         raise RuntimeError(f"bone count changed in {path}")
     for bone in reference.data.bones:
         actual = arm.data.bones.get(bone.name)
-        if actual is None or any(abs(actual.matrix_local[row][col] - bone.matrix_local[row][col]) > 1e-4
-                                 for row in range(4) for col in range(4)):
+        if (actual is None or (actual.parent.name if actual.parent else None) !=
+                (bone.parent.name if bone.parent else None) or
+                any(abs(actual.matrix_local[row][col] - bone.matrix_local[row][col]) > 1e-4
+                    for row in range(4) for col in range(4))):
             raise RuntimeError(f"rest skeleton changed: {bone.name} in {path}")
     head_coords = []
     bad_faces = total_faces = 0
+    expected_tree = None
+    if expected_mesh is not None:
+        expected_tree = KDTree(len(expected_mesh.data.vertices))
+        for vert in expected_mesh.data.vertices:
+            expected_tree.insert(vert.co, vert.index)
+        expected_tree.balance()
     for mesh in meshes:
         head_group = mesh.vertex_groups.get("MhBone_004")
         for vert in mesh.data.vertices:
             if not all(isfinite(c) for c in vert.co):
                 raise RuntimeError(f"nonfinite vertex in {path}")
+            if expected_tree is not None and expected_tree.find(vert.co)[2] > 1e-4:
+                raise RuntimeError(f"exported vertex differs from fitted source: {vert.index} in {path}")
             weights = [g for g in vert.groups if g.weight > 0.0]
             if abs(sum(g.weight for g in weights) - 1.0) > 0.02:
                 raise RuntimeError(f"invalid weight sum: {vert.index} in {path}")
@@ -900,6 +1007,14 @@ def render_arms_down(mesh, arm):
         pose_bone.location = (0.0, 0.0, 0.0)
     bpy.ops.object.mode_set(mode="OBJECT")
     bpy.context.view_layer.update()
+    for name, angle in (("MhBone_014", 30), ("MhBone_015", -50),
+                        ("MhBone_018", -15), ("MhBone_019", -20)):
+        arm.pose.bones[name].rotation_euler.x = radians(angle)
+    bpy.context.view_layer.update()
+    render_views([mesh], "stride")
+    for pose_bone in arm.pose.bones:
+        pose_bone.rotation_euler = (0.0, 0.0, 0.0)
+    bpy.context.view_layer.update()
 
 
 def main():
@@ -933,6 +1048,14 @@ def main():
     fbx_head = world_fix(amw @ src_arm.data.bones["Head"].head_local)
     pelvis_bone = src_arm.data.bones.get("Pelvis") or src_arm.data.bones["Hip"]
     fbx_pelvis = world_fix(amw @ pelvis_bone.head_local)
+    source_joints = {
+        map_name(b.name): world_fix(amw @ b.head_local)
+        for b in src_arm.data.bones
+        if map_name(b.name) in {f"MhBone_{i:03d}" for i in range(14, 22)}
+        and "Twist" not in b.name
+    }
+    if len(source_joints) != 8:
+        raise RuntimeError(f"missing source leg joints: {sorted(source_joints)}")
     mw = mesh.matrix_world.copy()
     for vert in mesh.data.vertices:
         vert.co = world_fix(mw @ vert.co)
@@ -962,6 +1085,8 @@ def main():
     log(f"height head-pelvis {mesh_scale:.4f} src {span:.3f} "
         f"hunter {mhw_head.z - mhw_pelvis.z:.3f}; full-body target {target_height:.3f}")
     inv = mhw.matrix_world.inverted()
+    source_joints = {name: inv @ ((point - fbx_pelvis) * mesh_scale + mhw_pelvis)
+                     for name, point in source_joints.items()}
     for vert in mesh.data.vertices:
         world = mesh.matrix_world @ vert.co
         vert.co = inv @ ((world - fbx_pelvis) * mesh_scale + mhw_pelvis)
@@ -972,16 +1097,18 @@ def main():
     log(f"after scale z {min(zs_after_scale):.3f}..{max(zs_after_scale):.3f}")
 
     arm_ids = rebind_arms(mesh, mhw, protected=seeds)
-    leg_ids = fit_legs_to_ground(mesh, mhw)
+    natural_coords = [v.co.copy() for v in mesh.data.vertices]
+    leg_ids = fit_legs_to_ground(mesh, mhw, source_joints)
+    if any((mesh.data.vertices[i].co - natural_coords[i]).length > 1e-6 for i in leg_ids):
+        raise RuntimeError("leg binding changed the source proportions")
 
-    # 腿部拉伸后，将盆骨以上的部分下移，使腿部顶点对齐到盆骨位置
+    # Hair removal and torso binding use the historical upper-body coordinate frame.
+    # Move the WHOLE mesh temporarily; restore it before grounding mesh and skeleton.
     leg_top_z = max((mesh.data.vertices[i].co.z for i in leg_ids), default=0.0)
     pelvis_shift = leg_top_z - mhw.data.bones["MhBone_013"].head_local.z
-    if abs(pelvis_shift) > 0.001:
-        for vert in mesh.data.vertices:
-            if vert.index not in leg_ids:
-                vert.co.z -= pelvis_shift
-        log(f"shift torso down {pelvis_shift:.3f} to align pelvis")
+    for vert in mesh.data.vertices:
+        vert.co.z -= pelvis_shift
+    log(f"temporary selection frame down {pelvis_shift:.3f}")
 
     # 记录下移后的范围
     zs_after_shift = [v.co.z for v in mesh.data.vertices]
@@ -998,8 +1125,17 @@ def main():
     # independently shrinking the head or widening the torso tears those seams.
     lower_hood(mesh, mhw)
     blend_abdomen(mesh)
+    blend_leg_hips(mesh, source_joints, pelvis_shift)
     wb.normalize_weights(mesh)
     weight_report(mesh)
+    for vert in mesh.data.vertices:
+        vert.co.z += pelvis_shift
+    ground_z = mhw.data.bones["MhBone_017"].head_local.z
+    ground_offset = ground_z - min(v.co.z for v in mesh.data.vertices)
+    for vert in mesh.data.vertices:
+        vert.co.z += ground_offset
+    fit_short_leg_skeleton(mhw, source_joints, ground_offset)
+    log(f"whole character grounded offset {ground_offset:.3f}; source leg scale 1.000")
     zs = [v.co.z for v in mesh.data.vertices]
     log(f"fitted z {min(zs):.3f}..{max(zs):.3f} toe {mhw.data.bones['MhBone_017'].head_local.z:.3f}")
 
@@ -1039,6 +1175,7 @@ def main():
     created038 = wb.import_mod3(
         os.path.join(VANILLA, "pl038_0020", "body", "mod", "f_body038_0020.mod3"), clear=False)
     mhw038 = next(o for o in created038 if o.type == "ARMATURE")
+    fit_short_leg_skeleton(mhw038, source_joints, ground_offset)
     col038 = wb.mod3_collection(created038)
     meshes038 = [o for o in created038 if o.type == "MESH"]
     src038 = wb.primary_mesh(meshes038)
@@ -1068,7 +1205,7 @@ def main():
         shutil.copy2(tex_path, tex_038)
 
     for path, reference in ((body_001, mhw), (body_038, mhw038)):
-        verify_export(path, reference)
+        verify_export(path, reference, mesh)
 
     if os.environ.get("ALICE_STAGE_ONLY") == "1":
         log("staged bodies only; game installation skipped")
