@@ -51,8 +51,61 @@ wb.material_verts = material_verts
 # wide sleeves/coat must retain their original torso blend.
 wb.rebind_bracelets = lambda mesh: wb.log('Plana: no bracelet reassignment')
 original_skin_legs = wb.skin_legs_like_luoxi
+adapted_skeleton = {}
+
+def source_to_game(point, source, source_pelvis, target_pelvis, unit_scale,
+                   pivot, factor, z_offset):
+    point = source.matrix_world @ point
+    point = (point - source_pelvis) * unit_scale + target_pelvis
+    point = pivot + (point - pivot) * factor
+    point.z += z_offset
+    return point
+
+def adapt_armature(arm, source, unit_scale, source_pelvis, target_pelvis,
+                   pivot, factor, z_offset):
+    wb.scale_bones(arm, factor, Vector((0, 0, -1.04611015)))
+    source_to_target = {
+        '下半身': 'MhBone_013', '上半身': 'MhBone_001',
+        '上半身2': 'MhBone_002', '首': 'MhBone_003', '頭': 'MhBone_004',
+        '肩.L': 'MhBone_005', '腕.L': 'MhBone_006', 'ひじ.L': 'MhBone_007',
+        '手首.L': 'MhBone_008', '肩.R': 'MhBone_009', '腕.R': 'MhBone_010',
+        'ひじ.R': 'MhBone_011', '手首.R': 'MhBone_012',
+        '足D.L': 'MhBone_014', 'ひざD.L': 'MhBone_015',
+        '足首D.L': 'MhBone_016', '足先EX.L': 'MhBone_017',
+        '足D.R': 'MhBone_018', 'ひざD.R': 'MhBone_019',
+        '足首D.R': 'MhBone_020', '足先EX.R': 'MhBone_021',
+    }
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode='EDIT')
+    for bone in arm.data.edit_bones:
+        bone.head.z += z_offset
+        bone.tail.z += z_offset
+    for source_name, target_name in source_to_target.items():
+        src = source.pose.bones.get(source_name)
+        dst = arm.data.edit_bones.get(target_name)
+        if src is None or dst is None:
+            continue
+        dst.use_connect = False
+        dst.head = source_to_game(src.head, source, source_pelvis, target_pelvis,
+                                  unit_scale, pivot, factor, z_offset)
+        dst.tail = source_to_game(src.tail, source, source_pelvis, target_pelvis,
+                                  unit_scale, pivot, factor, z_offset)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.context.view_layer.update()
+    return {bone.name: (arm.matrix_world @ bone.head_local,
+                        arm.matrix_world @ bone.tail_local)
+            for bone in arm.data.bones}
+
 def fit_joints(mesh, arm):
-    # Preserve the source proportions and fit its full silhouette to 1.4 m.
+    global adapted_skeleton
+    source = next(o for o in bpy.data.objects
+                  if o.type == 'ARMATURE' and o != arm
+                  and o.pose.bones.get('下半身'))
+    source_pelvis = wb.head_world(source, '下半身')
+    source_head = wb.head_world(source, '頭')
+    target_pelvis = wb.head_world(arm, 'MhBone_013')
+    target_head = wb.head_world(arm, 'MhBone_004')
+    unit_scale = (target_head - target_pelvis).length / (source_head - source_pelvis).length
     # Source hair follows the head; this does not hide the hunter hairstyle.
     wb.rigid_bind(mesh, list(crown_ids), 'MhBone_004')
     # Measure the central scalp, excluding halo and the off-centre ribbon.
@@ -67,23 +120,35 @@ def fit_joints(mesh, arm):
     for v in mesh.data.vertices:
         v.co = pivot + (v.co - pivot) * factor
     zmin = min(v.co.z for v in mesh.data.vertices)
+    z_offset = -1.04611015 - zmin
     for v in mesh.data.vertices:
-        v.co.z += -1.04611015 - zmin
-    # The hunter armature must follow the same scale as the replacement body.
-    wb.scale_bones(arm, factor, Vector((0, 0, -1.04611015)))
+        v.co.z += z_offset
+    adapted_skeleton = adapt_armature(
+        arm, source, unit_scale, source_pelvis, target_pelvis,
+        pivot, factor, z_offset)
     mesh['PlanaHeightFactor']=factor
     arm['PlanaHeightFactor']=factor
-    wb.log(f'full-body fit {height:.4f} -> {target_height:.4f} factor {factor:.6f} ground -1.0461')
+    wb.log(f'full-body unit conversion and joint retarget {height:.4f} -> '
+            f'{target_height:.4f} unit_scale {unit_scale:.6f} fit {factor:.6f}')
 wb.skin_legs_like_luoxi = fit_joints
 
 def export_collection(col, path):
     originals = [o for o in col.all_objects if o.type == 'MESH']
     scaled_arm = None
-    factor = 1.0
+    previous = {}
     if '038_0020' in path:
         scaled_arm = next(o for o in col.all_objects if o.type == 'ARMATURE')
-        factor = scaled_arm.get('PlanaHeightFactor', 1.0)
-        wb.scale_bones(scaled_arm, factor, Vector((0, 0, -1.04611015)))
+        bpy.context.view_layer.objects.active = scaled_arm
+        bpy.ops.object.mode_set(mode='EDIT')
+        for name, (head, tail) in adapted_skeleton.items():
+            bone = scaled_arm.data.edit_bones.get(name)
+            if bone is None:
+                continue
+            previous[name] = (bone.head.copy(), bone.tail.copy(), bone.use_connect)
+            bone.use_connect = False
+            bone.head = scaled_arm.matrix_world.inverted() @ head
+            bone.tail = scaled_arm.matrix_world.inverted() @ tail
+        bpy.ops.object.mode_set(mode='OBJECT')
     copies = []
     for obj in originals:
         if len(obj.data.loops) <= 30000:
@@ -123,7 +188,13 @@ def export_collection(col, path):
         return support.export_try(col, path)
     finally:
         if scaled_arm:
-            wb.scale_bones(scaled_arm, 1.0 / factor, Vector((0, 0, -1.04611015)))
+            bpy.context.view_layer.objects.active = scaled_arm
+            bpy.ops.object.mode_set(mode='EDIT')
+            for name, (head, tail, connected) in previous.items():
+                bone = scaled_arm.data.edit_bones.get(name)
+                if bone:
+                    bone.head, bone.tail, bone.use_connect = head, tail, connected
+            bpy.ops.object.mode_set(mode='OBJECT')
         for clone in copies:
             bpy.data.objects.remove(clone, do_unlink=True)
         for obj in originals:
