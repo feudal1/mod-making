@@ -10,7 +10,7 @@
 import os
 import shutil
 import sys
-from math import radians
+from math import isfinite, radians
 
 import bmesh
 import bpy
@@ -23,9 +23,9 @@ import write_back as wb  # noqa: E402
 
 FBX = r"E:\edge下载\爱丽丝_by_糕冷阿影_44ea811417404e925a5f23fa573e7f0a\tripo_convert_37cdfc31-e441-4790-8468-02f3321d4709.fbx"
 VANILLA = r"D:\mhw_huasheng\old_machine\vanilla\pl\f_equip"
-OUT = r"C:\modemake\mhw_alice\run_20261027\mod\nativePC\pl\f_equip"
+OUT = os.environ.get("ALICE_OUT", r"C:\modemake\mhw_alice\run_20261027\mod\nativePC\pl\f_equip")
 GAME = r"G:\SteamLibrary\steamapps\common\Monster Hunter World\nativePC\pl\f_equip"
-LOGS = r"C:\modemake\mhw_alice\logs"
+LOGS = os.environ.get("ALICE_LOGS", r"C:\modemake\mhw_alice\logs")
 
 # 手甲空壳点在胸口里面。头盔点在头骨上，腰甲和腿甲点在骨盆上。
 ARM_POINT = Vector((0.0, 0.02, 0.28))
@@ -267,6 +267,53 @@ def rebind_arms(mesh, arm, protected=None):
     return claimed
 
 
+def bind_torso(mesh, arm, arm_ids, leg_ids, seeds):
+    """明确绑定胸部和腹部/盆骨区域到对应骨骼。
+
+    这些区域不在 rebind_arms (z=0.18-0.58) 和 fit_legs_to_ground (z<0.0) 范围内，
+    会保留 Tripo 的原始权重映射，导致缩放后权重不匹配。
+    """
+    protected = seeds | arm_ids | leg_ids
+    chest = arm.data.bones["MhBone_002"].head_local  # (0, 0, 0.154)
+    pelvis = arm.data.bones["MhBone_013"].head_local  # (0, 0, 0)
+
+    chest_group = mesh.vertex_groups.get("MhBone_002") or mesh.vertex_groups.new(name="MhBone_002")
+    pelvis_group = mesh.vertex_groups.get("MhBone_013") or mesh.vertex_groups.new(name="MhBone_013")
+
+    chest_verts = []
+    pelvis_verts = []
+
+    for vert in mesh.data.vertices:
+        if vert.index in protected:
+            continue
+        z = vert.co.z
+        # 胸部区域：z=0.05 到 0.25，靠近 chest 骨骼 (z=0.154)
+        if 0.05 <= z <= 0.25:
+            # 检查是否距离胸部骨骼较近（不是手臂）
+            dist_to_chest = (vert.co - chest).length
+            if dist_to_chest < 0.25:  # 25cm 半径内
+                chest_verts.append(vert.index)
+        # 腹部/盆骨区域：z=-0.08 到 0.12，靠近 pelvis 骨骼 (z=0)
+        elif -0.08 <= z <= 0.12:
+            dist_to_pelvis = (vert.co - pelvis).length
+            if dist_to_pelvis < 0.20:  # 20cm 半径内
+                pelvis_verts.append(vert.index)
+
+    # 清除这些顶点的旧权重
+    for vert_index in chest_verts + pelvis_verts:
+        vert = mesh.data.vertices[vert_index]
+        for group in list(vert.groups):
+            mesh.vertex_groups[group.group].remove([vert_index])
+
+    # 绑定到对应骨骼
+    if chest_verts:
+        chest_group.add(chest_verts, 1.0, "REPLACE")
+    if pelvis_verts:
+        pelvis_group.add(pelvis_verts, 1.0, "REPLACE")
+
+    log(f"torso bind chest {len(chest_verts)} pelvis {len(pelvis_verts)}")
+
+
 def fit_legs_to_ground(mesh, arm):
     """腿拉到脚尖，大腿绑大腿，小腿和脚绑小腿。脚掌保持原来的厚度。
 
@@ -278,24 +325,27 @@ def fit_legs_to_ground(mesh, arm):
     )
     dominant = dominant_of(mesh)
     head_z = arm.data.bones["MhBone_004"].head_local.z
+    pelvis_z = arm.data.bones["MhBone_013"].head_local.z
+    log(f"fit_legs head {head_z:.3f} pelvis {pelvis_z:.3f}")
     leg_ids = set()
     for thigh, shin, ankle, toe in sides:
         pivot_z = arm.data.bones[thigh].head_local.z
         knee_z = arm.data.bones[shin].head_local.z
         toe_z = arm.data.bones[toe].head_local.z
+        log(f"leg bone {thigh} pivot {pivot_z:.3f} knee {knee_z:.3f} toe {toe_z:.3f}")
         tagged = [v for v in mesh.data.vertices if dominant(v) in {thigh, shin, ankle, toe}]
         if len(tagged) < 40:
             log(f"skip {thigh} verts {len(tagged)}")
             continue
+        tagged_zs = [v.co.z for v in tagged]
+        log(f"leg tagged {thigh} n={len(tagged)} z {min(tagged_zs):.3f}..{max(tagged_zs):.3f}")
         reclaim = {"MhBone_004": [], "MhBone_002": [], "MhBone_013": []}
         verts = []
         for vert in tagged:
             if vert.co.z > head_z - 0.08:
                 reclaim["MhBone_004"].append(vert.index)
-            elif vert.co.z > 0.06:
+            elif vert.co.z > 0.15:
                 reclaim["MhBone_002"].append(vert.index)
-            elif vert.co.z > pivot_z:
-                reclaim["MhBone_013"].append(vert.index)
             else:
                 verts.append(vert)
         for bone_name, ids in reclaim.items():
@@ -309,13 +359,16 @@ def fit_legs_to_ground(mesh, arm):
             continue
         leg_ids.update(v.index for v in verts)
         sole = min(v.co.z for v in verts)
-        span = sole - pivot_z
+        top = max(v.co.z for v in verts)
+        span = sole - top
+        stretch_pivot = top
+        log(f"leg span {thigh} top {top:.3f} sole {sole:.3f} span {span:.3f} stretch_pivot {stretch_pivot:.3f}")
         foot_reach = 0.10
         foot_rel = {v.index: v.co.z - sole for v in verts if v.co.z <= sole + foot_reach}
-        factor = (toe_z - pivot_z) / span if abs(span) > 1e-5 else 1.0
+        factor = (toe_z - stretch_pivot) / span if abs(span) > 1e-5 else 1.0
         if abs(factor - 1.0) > 0.005:
             for vert in verts:
-                vert.co.z = pivot_z + (vert.co.z - pivot_z) * factor
+                vert.co.z = stretch_pivot + (vert.co.z - stretch_pivot) * factor
             log(f"leg z-only {thigh} {factor:.3f} sole {sole:.3f} -> {toe_z:.3f} n {len(verts)}")
         if foot_rel:
             for vert in verts:
@@ -366,15 +419,18 @@ def seal_hair_and_body(mesh, arm_ids, leg_ids, seeds):
 
     blocked = set()
     grown = set()
-    seeded_head = set(seeds) - arm_ids - leg_ids
+    # Tripo's Head group also contains the chest bib.  Treat seeds below the
+    # neckline as torso, otherwise a nod lifts the front of the whole suit.
+    neckline = 0.44
+    seeded_head = {i for i in seeds if mesh.data.vertices[i].co.z >= neckline} - arm_ids - leg_ids
     for vert in mesh.data.vertices:
         if vert.index in arm_ids or vert.index in leg_ids:
             continue
         # 下巴在脸的前面。隔断如果把它算进脖子，点头时下巴会留在胸口。
-        face = vert.co.y < -0.05 and abs(vert.co.x) < 0.16 and vert.co.z > 0.34
-        if vert.co.z > 0.64 or face or vert.index in seeded_head:
+        face = vert.co.y < -0.05 and abs(vert.co.x) < 0.16 and vert.co.z >= neckline
+        if vert.co.z > 0.52 or face or vert.index in seeded_head:
             grown.add(vert.index)
-        if vert.co.z < 0.56 and radial(vert.co) < 0.20 and not face:
+        if vert.co.z < neckline:
             blocked.add(vert.index)
     seen = set()
     stack = [bm.verts[i] for i in grown if i not in arm_ids and i not in leg_ids]
@@ -397,29 +453,41 @@ def seal_hair_and_body(mesh, arm_ids, leg_ids, seeds):
         chest.append(vert.index)
     if seen:
         wb.rigid_bind(mesh, list(seen), "MhBone_004")
+        for index in seen:
+            z = mesh.data.vertices[index].co.z
+            t = min(1.0, max(0.0, (z - neckline) / 0.06))
+            t = t * t * (3.0 - 2.0 * t)
+            if t < 1.0:
+                mesh.vertex_groups["MhBone_004"].add([index], t, "REPLACE")
+                chest_group = mesh.vertex_groups.get("MhBone_002") or mesh.vertex_groups.new(name="MhBone_002")
+                chest_group.add([index], 1.0 - t, "REPLACE")
     if chest:
         wb.rigid_bind(mesh, chest, "MhBone_002")
     log(f"seal head {len(seen)} chest {len(chest)} arm {len(arm_ids)} leg {len(leg_ids)}")
 
 
-def lower_hood(mesh, arm):
-    """只缩小头套和脸。胸口不要跟着缩，否则脖子会断开。"""
+def lower_hood(mesh, arm, factor=1.0):
+    """整组缩小头套、脸和下巴；头骨是旋转轴心，不是目标头顶。"""
+    if not 0.5 <= factor <= 1.0:
+        raise ValueError(f"unsafe hood scale {factor}; refusing collapsed/inverted head")
     head = arm.data.bones["MhBone_004"].head_local.copy()
-    factor = 0.72
-    n = 0
-    for vert in mesh.data.vertices:
-        offset = vert.co - head
-        if offset.length > 1.05 or offset.length < 1e-4:
-            continue
-        # 角尖离头骨远，半径太小会把角拉成两根天线。胸口在这个高度以下，不要收。
-        hood = vert.co.z > 0.58
-        face = vert.co.y < -0.06 and abs(vert.co.x) < 0.14 and vert.co.z > 0.36
-        if not hood and not face:
-            continue
-        vert.co = head + offset * factor
-        n += 1
-    top = max(v.co.z for v in mesh.data.vertices)
-    log(f"hood uniform {n} factor {factor:.2f} top {top:.3f}")
+    dominant = dominant_of(mesh)
+    selected = [v for v in mesh.data.vertices if dominant(v) == "MhBone_004"]
+    if len(selected) < 100:
+        raise RuntimeError(f"head selection too small: {len(selected)}")
+    top_before = max(v.co.z for v in selected)
+    before = [v.co.copy() for v in mesh.data.vertices]
+    for vert in selected:
+        vert.co = head + (vert.co - head) * factor
+    # A valid shrink must not collapse previously visible edges at the selection boundary.
+    for edge in mesh.data.edges:
+        a, b = edge.vertices
+        old_length = (before[a] - before[b]).length
+        new_length = (mesh.data.vertices[a].co - mesh.data.vertices[b].co).length
+        if old_length > 1e-5 and new_length < old_length * 0.1:
+            raise RuntimeError(f"hood collapsed edge {edge.index}")
+    log(f"hood whole head {len(selected)} factor {factor:.3f} "
+        f"top {top_before:.3f} -> {max(v.co.z for v in selected):.3f}")
 
 
 def bulk_body(mesh):
@@ -527,22 +595,28 @@ def hide_hair(mesh, arm):
     def is_side_hair(faces, bounds):
         min_x, max_x, min_y, max_y, min_z, max_z = bounds
         side = max_x < -0.075 or min_x > 0.075
-        return (80 <= len(faces) <= 800 and side and min_y > -0.20 and max_y < 0.10
-                and min_z > 0.10 and max_z > 0.50 and max_z - min_z > 0.30)
+        cond = (80 <= len(faces) <= 800 and side and min_y > -0.20 and max_y < 0.10
+                and min_z > -0.02 and max_z > 0.36 and max_z - min_z > 0.30)
+        if 80 <= len(faces) <= 800 and not cond:
+            log(f"  island n={len(faces)} side={side} y={min_y:.2f}..{max_y:.2f} z={min_z:.2f}..{max_z:.2f} span={max_z-min_z:.2f}")
+        return cond
 
     def is_top_tuft(faces, bounds):
         min_x, max_x, min_y, max_y, min_z, max_z = bounds
-        return (80 <= len(faces) <= 400 and max_x - min_x < 0.16
-                and max_y - min_y < 0.15 and min_z >= 0.90
+        cond = (80 <= len(faces) <= 400 and max_x - min_x < 0.16
+                and max_y - min_y < 0.15 and min_z >= 0.76
                 and max_z - min_z <= 0.18)
+        if 80 <= len(faces) <= 400 and not cond:
+            log(f"  island n={len(faces)} x_span={max_x-min_x:.2f} y_span={max_y-min_y:.2f} min_z={min_z:.2f} z_span={max_z-min_z:.2f}")
+        return cond
 
     def is_head_island(faces):
         bounds = island_bounds(faces)
-        return len(faces) > 800 and bounds[4] >= 0.0 and bounds[5] > 0.75
+        return len(faces) > 800 and bounds[4] >= -0.12 and bounds[5] > 0.61
 
     def is_back_sheet_face(face):
         center = sum((loop.vert.co for loop in face.loops), Vector((0.0, 0.0, 0.0))) / len(face.loops)
-        return center.y > 0.13 and 0.12 < center.z < 0.42 and abs(center.x) < 0.38
+        return center.y > 0.13 and 0.00 < center.z < 0.30 and abs(center.x) < 0.38
 
     islands = face_islands()
     side_islands = []
@@ -661,6 +735,46 @@ def weight_report(mesh):
             rows.append((count, vg.name))
     rows.sort(reverse=True)
     log("weights " + ", ".join(f"{name}:{count}" for count, name in rows[:14]))
+
+
+def verify_export(path, reference):
+    """回读实际 mod3，拒绝头部塌陷、退化面和丢失的权重/骨架。"""
+    objects = wb.import_mod3(path, clear=False)
+    arm = next(o for o in objects if o.type == "ARMATURE")
+    meshes = [o for o in objects if o.type == "MESH"]
+    if len(arm.data.bones) != len(reference.data.bones):
+        raise RuntimeError(f"bone count changed in {path}")
+    for bone in reference.data.bones:
+        actual = arm.data.bones.get(bone.name)
+        if actual is None or any(abs(actual.matrix_local[row][col] - bone.matrix_local[row][col]) > 1e-4
+                                 for row in range(4) for col in range(4)):
+            raise RuntimeError(f"rest skeleton changed: {bone.name} in {path}")
+    head_coords = []
+    bad_faces = total_faces = 0
+    for mesh in meshes:
+        head_group = mesh.vertex_groups.get("MhBone_004")
+        for vert in mesh.data.vertices:
+            if not all(isfinite(c) for c in vert.co):
+                raise RuntimeError(f"nonfinite vertex in {path}")
+            weights = [g for g in vert.groups if g.weight > 0.0]
+            if abs(sum(g.weight for g in weights) - 1.0) > 0.02:
+                raise RuntimeError(f"invalid weight sum: {vert.index} in {path}")
+            if head_group and any(g.group == head_group.index and g.weight > 0.5 for g in weights):
+                head_coords.append(vert.co.copy())
+        mesh.data.calc_loop_triangles()
+        for tri in mesh.data.loop_triangles:
+            a, b, c = (mesh.data.vertices[i].co for i in tri.vertices)
+            bad_faces += (b - a).cross(c - a).length < 1e-10
+            total_faces += 1
+    if not head_coords or bad_faces > total_faces * 0.01:
+        raise RuntimeError(f"collapsed body: head={len(head_coords)} degenerate={bad_faces}/{total_faces} in {path}")
+    spans = [max(co[i] for co in head_coords) - min(co[i] for co in head_coords) for i in range(3)]
+    if any(span < limit for span, limit in zip(spans, (0.2, 0.1, 0.25))):
+        raise RuntimeError(f"collapsed head bounds {spans} in {path}")
+    log(f"verified {os.path.basename(path)} bones={len(arm.data.bones)} "
+        f"head spans={tuple(round(v, 3) for v in spans)} degenerate={bad_faces}/{total_faces}")
+    for obj in objects:
+        bpy.data.objects.remove(obj, do_unlink=True)
 
 
 def render_views(meshes, tag):
@@ -800,6 +914,8 @@ def main():
     col = wb.mod3_collection(created)
     leather_body = wb.primary_mesh(leather_meshes)
     log(f"hunter bones {len(mhw.data.bones)} mesh {leather_body.name}")
+    hunter_zs = [v.co.z for v in leather_body.data.vertices]
+    log(f"hunter mesh z {min(hunter_zs):.3f}..{max(hunter_zs):.3f}")
     for bone_name in ("MhBone_004", "MhBone_002", "MhBone_013", "MhBone_006", "MhBone_008",
                       "MhBone_014", "MhBone_015", "MhBone_017"):
         bone = mhw.data.bones[bone_name]
@@ -851,18 +967,37 @@ def main():
         vert.co = inv @ ((world - fbx_pelvis) * mesh_scale + mhw_pelvis)
     mesh.parent = None
     mesh.matrix_world = mhw.matrix_world.copy()
+    # 记录缩放后盆骨对齐后的范围
+    zs_after_scale = [v.co.z for v in mesh.data.vertices]
+    log(f"after scale z {min(zs_after_scale):.3f}..{max(zs_after_scale):.3f}")
 
     arm_ids = rebind_arms(mesh, mhw, protected=seeds)
     leg_ids = fit_legs_to_ground(mesh, mhw)
+
+    # 腿部拉伸后，将盆骨以上的部分下移，使腿部顶点对齐到盆骨位置
+    leg_top_z = max((mesh.data.vertices[i].co.z for i in leg_ids), default=0.0)
+    pelvis_shift = leg_top_z - mhw.data.bones["MhBone_013"].head_local.z
+    if abs(pelvis_shift) > 0.001:
+        for vert in mesh.data.vertices:
+            if vert.index not in leg_ids:
+                vert.co.z -= pelvis_shift
+        log(f"shift torso down {pelvis_shift:.3f} to align pelvis")
+
+    # 记录下移后的范围
+    zs_after_shift = [v.co.z for v in mesh.data.vertices]
+    log(f"after shift z {min(zs_after_shift):.3f}..{max(zs_after_shift):.3f}")
+
+    bind_torso(mesh, mhw, arm_ids, leg_ids, seeds)
     seal_hair_and_body(mesh, arm_ids, leg_ids, seeds)
     hide_hair(mesh, mhw)
+    # 记录删发后的范围
+    zs_after_hide = [v.co.z for v in mesh.data.vertices]
+    log(f"after hide_hair z {min(zs_after_hide):.3f}..{max(zs_after_hide):.3f}")
+
+    # The hood, collar and bib share vertices.  Keep their fitted shape;
+    # independently shrinking the head or widening the torso tears those seams.
     lower_hood(mesh, mhw)
-    bulk_body(mesh)
     blend_abdomen(mesh)
-    # Joint fitting above is in the hunter skeleton's unchanged rest space.
-    # Scaling around the soles here moves the head, sleeves and knees away
-    # from their pivots; keep the fitted coordinates for animation.
-    log(f"preserve joint fit; source height target {target_height:.3f} is diagnostic only")
     wb.normalize_weights(mesh)
     weight_report(mesh)
     zs = [v.co.z for v in mesh.data.vertices]
@@ -931,6 +1066,13 @@ def main():
     if tex_path:
         tex_038 = os.path.join(OUT, "pl038_0020", "body", "mod", "f_body038_0020_BML.tex")
         shutil.copy2(tex_path, tex_038)
+
+    for path, reference in ((body_001, mhw), (body_038, mhw038)):
+        verify_export(path, reference)
+
+    if os.environ.get("ALICE_STAGE_ONLY") == "1":
+        log("staged bodies only; game installation skipped")
+        return
 
     wb.install_body(body_001, tex_path, os.path.join(OUT, "pl001_0000"), os.path.join(GAME, "pl001_0000"),
                     "f_body001_0000.mod3", "f_body001_0000_BML.tex")
