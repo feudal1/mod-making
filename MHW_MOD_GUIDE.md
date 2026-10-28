@@ -1,5 +1,7 @@
 # 怪物猎人世界：PMX 换人 mod 指南（给 AI）
 
+- 光剑（2026-10-28）：`ptools/mhw_mod/build_lightsaber.py` 替换猎人小刀Ⅰ `wp/one/one001/mod/one001.mod3`，总长 1.800m（含柄），银黑柄、蓝白发光刃，刚绑原 `MhBone_001`。原版来源 `C:\modemake\mhw_alice\vanilla_one001`，输出 `C:\modemake\mhw_lightsaber\mod\nativePC`。MRL3 原 Uber_Mt 开启独立 EM 贴图及 emission factor 8；不改攻击距离和动作。导出回读验证长度和骨组，游戏中需检查握持、收刀和发光。
+
 ## 当前普拉娜（2026-10-28）
 
 - build3：参考 MonsterHunterWorldModding wiki 的网格与关节对齐要求，发现源手腕与猎人手腕约 0.11 的横向偏差、0.053 的前后偏差。`fit_joints()` 在源 T 姿烘焙后按权重修正肩肘腕及手指坐标，保持猎人骨架不动；禁用旧角色 `rebind_bracelets()` 猜测选区。回读和组合动作预览通过，仍需游戏确认；肩部和衣摆仍可能穿插。
