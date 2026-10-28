@@ -246,3 +246,5 @@ C:\Program Files (x86)\Steam\steamapps\common\Monster Hunter World
 - 用户最新要求取消 1.4m 缩放，保留源模型比例。write_back_plana.py 移除额外全身缩放、手臂顶点补偿和腿部压缩；仍使用公共流程的 PMX 坐标/单位转换与 T 姿态烘焙，不能声称与原 PMX 顶点坐标逐点相同。build7 已构建安装，游戏动作及贴地待验。
 - 猎人小刀 I 使用 bs_one001，非 one001。光剑贴图使用 plana_saber_ 独立前缀，bs_one001_ 共享贴图与 bs_sld001 文件保持 vanilla，防止改变盾牌颜色。
 - 原猎人 hair105 独立隐藏入口 hide_plana_hunter_hair.py；导出回读检查顶点归零和单头骨权重。
+
+- 普拉娜 build9：按转换后全身网格高度 2.0694 缩放到 1.4m（factor 0.676530），脚底锚定 -1.0461；皮甲猎人骨架同步缩放，佐拉身体/骨架按同因子导出。回读皮甲头骨 z=0.006、骨盆 z=-0.338，网格 bounds -1.086..0.354；佐拉网格 bounds 对应高度 1.4m。PMX 保留内部几何比例，仍需要游戏动作核验头骨、脚底与骨架姿势。

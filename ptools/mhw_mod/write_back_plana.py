@@ -52,7 +52,7 @@ wb.material_verts = material_verts
 wb.rebind_bracelets = lambda mesh: wb.log('Plana: no bracelet reassignment')
 original_skin_legs = wb.skin_legs_like_luoxi
 def fit_joints(mesh, arm):
-    # Preserve mesh geometry; do not reshape limbs to fit hunter joints.
+    # Preserve the source proportions and fit its full silhouette to 1.4 m.
     # Source hair follows the head; this does not hide the hunter hairstyle.
     wb.rigid_bind(mesh, list(crown_ids), 'MhBone_004')
     # Measure the central scalp, excluding halo and the off-centre ribbon.
@@ -60,18 +60,30 @@ def fit_joints(mesh, arm):
     if not center_head: raise RuntimeError('Missing scalp measurement')
     sole = min(v.co.z for v in mesh.data.vertices)
     crown = max(center_head)
-    height = crown - sole
-    # Preserve the source model's proportions; only translate its sole to the
-    # hunter ground plane. No mesh or skeleton scaling is applied.
-    zmin=min(v.co.z for v in mesh.data.vertices)
-    for v in mesh.data.vertices: v.co.z += -1.04611015-zmin
-    mesh['PlanaHeightFactor']=1.0
-    arm['PlanaHeightFactor']=1.0
-    wb.log(f'original proportions crown height {height:.4f} sole {sole:.4f}')
+    height = max(v.co.z for v in mesh.data.vertices) - min(v.co.z for v in mesh.data.vertices)
+    target_height = 1.4
+    factor = target_height / height
+    pivot = Vector((0, 0, sole))
+    for v in mesh.data.vertices:
+        v.co = pivot + (v.co - pivot) * factor
+    zmin = min(v.co.z for v in mesh.data.vertices)
+    for v in mesh.data.vertices:
+        v.co.z += -1.04611015 - zmin
+    # The hunter armature must follow the same scale as the replacement body.
+    wb.scale_bones(arm, factor, Vector((0, 0, -1.04611015)))
+    mesh['PlanaHeightFactor']=factor
+    arm['PlanaHeightFactor']=factor
+    wb.log(f'full-body fit {height:.4f} -> {target_height:.4f} factor {factor:.6f} ground -1.0461')
 wb.skin_legs_like_luoxi = fit_joints
 
 def export_collection(col, path):
     originals = [o for o in col.all_objects if o.type == 'MESH']
+    scaled_arm = None
+    factor = 1.0
+    if '038_0020' in path:
+        scaled_arm = next(o for o in col.all_objects if o.type == 'ARMATURE')
+        factor = scaled_arm.get('PlanaHeightFactor', 1.0)
+        wb.scale_bones(scaled_arm, factor, Vector((0, 0, -1.04611015)))
     copies = []
     for obj in originals:
         if len(obj.data.loops) <= 30000:
@@ -110,6 +122,8 @@ def export_collection(col, path):
         support.render_views([o for o in col.all_objects if o.type == 'MESH'], 'plana_' + os.path.basename(path))
         return support.export_try(col, path)
     finally:
+        if scaled_arm:
+            wb.scale_bones(scaled_arm, 1.0 / factor, Vector((0, 0, -1.04611015)))
         for clone in copies:
             bpy.data.objects.remove(clone, do_unlink=True)
         for obj in originals:
