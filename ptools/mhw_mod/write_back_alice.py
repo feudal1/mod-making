@@ -468,6 +468,29 @@ def fit_mesh_height(mesh, target_height):
         f"factor {factor:.4f} ground {min_z:.3f}")
 
 
+def blend_abdomen(mesh):
+    """Let the abdomen follow the pelvis continuously into the chest."""
+    dominant = dominant_of(mesh)
+    chest = mesh.vertex_groups.get("MhBone_002")
+    pelvis = mesh.vertex_groups.get("MhBone_013") or mesh.vertex_groups.new(name="MhBone_013")
+    count = 0
+    for vert in mesh.data.vertices:
+        if dominant(vert) not in {"MhBone_002", "MhBone_013", "MhBone_001"}:
+            continue
+        t = min(1.0, max(0.0, (vert.co.z + 0.18) / 0.42))
+        t = t * t * (3.0 - 2.0 * t)
+        for membership in list(vert.groups):
+            mesh.vertex_groups[membership.group].remove([vert.index])
+        if t > 0.0:
+            chest.add([vert.index], t, "REPLACE")
+        if t < 1.0:
+            pelvis.add([vert.index], 1.0 - t, "REPLACE")
+        count += 1
+    if count < 100:
+        raise RuntimeError(f"abdomen selection too small: {count}")
+    log(f"abdomen pelvis-chest smooth blend {count}")
+
+
 def hide_hair(mesh, arm):
     """删除独立侧发、头顶毛团和后背发片，不碰焊在头套上的发根。"""
     bm = bmesh.new()
@@ -835,6 +858,7 @@ def main():
     hide_hair(mesh, mhw)
     lower_hood(mesh, mhw)
     bulk_body(mesh)
+    blend_abdomen(mesh)
     # Joint fitting above is in the hunter skeleton's unchanged rest space.
     # Scaling around the soles here moves the head, sleeves and knees away
     # from their pivots; keep the fitted coordinates for animation.

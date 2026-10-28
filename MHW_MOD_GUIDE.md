@@ -217,6 +217,8 @@ C:\Program Files (x86)\Steam\steamapps\common\Monster Hunter World
 
 ## 爱丽丝（2026-10-28 更新）
 
+- build32：用户确认异常在肚子。`blend_abdomen()` 对躯干顶点按 z=-0.18..0.24 从骨盆 013 平滑过渡到胸骨 002，避免腹部全部刚绑胸口、腿根却随骨盆运动的突变；头和四肢不参与。构建选中 783 点，回读检查混合权重。仍需游戏弯腰/跑步验收。
+
 - build31：关节拟合后禁止再调用 `fit_mesh_height` 全身缩放，否则袖子、头脸和膝盖会偏离未缩放的猎人骨架。源身高仅作诊断；当前网格范围 -1.046..0.899。背部补了 5 处小边界，但预览仍有三角瑕疵，不能宣称背部已修好。游戏动作仍需验收。
 
 - 源是 Tripo 自动骨架 FBX，不是 PMX：`E:\edge下载\爱丽丝_by_糕冷阿影_44ea811417404e925a5f23fa573e7f0a\tripo_convert_37cdfc31-e441-4790-8468-02f3321d4709.fbx`。入口 `ptools/mhw_mod/write_back_alice.py`。输出 `C:\modemake\mhw_alice\run_20261027\`。
