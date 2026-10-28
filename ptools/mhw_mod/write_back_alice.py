@@ -452,8 +452,30 @@ def seal_hair_and_body(mesh, arm_ids, leg_ids, seeds):
     bm.from_mesh(mesh.data)
     bm.verts.ensure_lookup_table()
 
-    def radial(co):
-        return (co.x * co.x + (co.y - 0.02) ** 2) ** 0.5
+    # The face shares a connected shell with the hood and chest bib.  Its chin
+    # reaches z~0.41 in this selection frame: the old 0.44..0.50 transition cut
+    # through the mouth.  Find this shell by topology/source weights so lowering
+    # its transition does not also bind the shoulders to the head.
+    pending = set(range(len(bm.verts)))
+    head_shell = set()
+    while pending:
+        start = pending.pop()
+        component, stack = {start}, [start]
+        while stack:
+            vert = bm.verts[stack.pop()]
+            for edge in vert.link_edges:
+                other = edge.other_vert(vert).index
+                if other in pending:
+                    pending.remove(other)
+                    component.add(other)
+                    stack.append(other)
+        if len(component & seeds) > len(head_shell & seeds):
+            head_shell = component
+    if len(head_shell & seeds) < 1000:
+        bm.free()
+        raise RuntimeError("cannot identify Alice face/hood shell")
+    chin_floor = 0.40
+    collar_floor = 0.32
 
     blocked = set()
     grown = set()
@@ -467,6 +489,8 @@ def seal_hair_and_body(mesh, arm_ids, leg_ids, seeds):
         # 下巴在脸的前面。隔断如果把它算进脖子，点头时下巴会留在胸口。
         face = vert.co.y < -0.05 and abs(vert.co.x) < 0.16 and vert.co.z >= neckline
         if vert.co.z > 0.52 or face or vert.index in seeded_head:
+            grown.add(vert.index)
+        if vert.index in head_shell and vert.co.z >= collar_floor:
             grown.add(vert.index)
         if vert.co.z < neckline:
             blocked.add(vert.index)
@@ -493,7 +517,9 @@ def seal_hair_and_body(mesh, arm_ids, leg_ids, seeds):
         wb.rigid_bind(mesh, list(seen), "MhBone_004")
         for index in seen:
             z = mesh.data.vertices[index].co.z
-            t = min(1.0, max(0.0, (z - neckline) / 0.06))
+            bottom, top = ((collar_floor, chin_floor) if index in head_shell
+                           else (neckline, neckline + 0.06))
+            t = min(1.0, max(0.0, (z - bottom) / (top - bottom)))
             t = t * t * (3.0 - 2.0 * t)
             if t < 1.0:
                 mesh.vertex_groups["MhBone_004"].add([index], t, "REPLACE")
@@ -501,6 +527,14 @@ def seal_hair_and_body(mesh, arm_ids, leg_ids, seeds):
                 chest_group.add([index], 1.0 - t, "REPLACE")
     if chest:
         wb.rigid_bind(mesh, chest, "MhBone_002")
+    rigid_face = head_shell - arm_ids - leg_ids
+    rigid_face = {i for i in rigid_face if mesh.data.vertices[i].co.z >= chin_floor}
+    head_index = mesh.vertex_groups["MhBone_004"].index
+    for index in rigid_face:
+        weights = {g.group: g.weight for g in mesh.data.vertices[index].groups if g.weight > 1e-6}
+        if len(weights) != 1 or abs(weights.get(head_index, 0.0) - 1.0) > 1e-6:
+            raise RuntimeError(f"face/chin has non-head influence: {index}")
+    log(f"face/hood rigid head {len(rigid_face)}; collar transition {collar_floor:.2f}..{chin_floor:.2f}")
     log(f"seal head {len(seen)} chest {len(chest)} arm {len(arm_ids)} leg {len(leg_ids)}")
 
 
@@ -866,6 +900,15 @@ def verify_export(path, reference, expected_mesh=None):
             weights = [g for g in vert.groups if g.weight > 0.0]
             if abs(sum(g.weight for g in weights) - 1.0) > 0.02:
                 raise RuntimeError(f"invalid weight sum: {vert.index} in {path}")
+            if expected_tree is not None:
+                expected_index = expected_tree.find(vert.co)[1]
+                expected_head = expected_mesh.vertex_groups.get("MhBone_004")
+                if expected_head and any(g.group == expected_head.index and g.weight > 0.999
+                                         for g in expected_mesh.data.vertices[expected_index].groups):
+                    actual_head = sum(g.weight for g in weights
+                                      if head_group and g.group == head_group.index)
+                    if actual_head < 0.98:
+                        raise RuntimeError(f"export lost rigid face/head weight: {vert.index} in {path}")
             if head_group and any(g.group == head_group.index and g.weight > 0.5 for g in weights):
                 head_coords.append(vert.co.copy())
         mesh.data.calc_loop_triangles()
@@ -999,6 +1042,9 @@ def render_arms_down(mesh, arm):
     bpy.ops.object.mode_set(mode="OBJECT")
     bpy.context.view_layer.update()
     render_views([mesh], "nod")
+    arm.pose.bones["MhBone_004"].rotation_euler = (0.0, radians(40), 0.0)
+    bpy.context.view_layer.update()
+    render_views([mesh], "turn")
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode="POSE")
     for pose_bone in arm.pose.bones:
