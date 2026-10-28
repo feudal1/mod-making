@@ -1,5 +1,5 @@
 """1.8 m blue lightsaber replacing Hunter's Knife I (one001)."""
-import os, sys, math, shutil
+import os, sys, math, shutil, json
 import bpy
 sys.path.insert(0, os.path.dirname(__file__))
 import write_back as wb
@@ -32,6 +32,28 @@ def main():
         y=-.14+i*.028
         cylinder('grip_ring',.027,y,y+.007,1)
     cylinder('blue_white_blade',.018,-1.720,-.200,2)
+    # Replace the draft primitives with evaluated geometry from the user's blend.
+    for obj in parts: bpy.data.objects.remove(obj,do_unlink=True)
+    parts=[]
+    data=json.load(open(os.path.join(ROOT,'source_geometry.json'),encoding='utf-8'))
+    coordinates=[v for part in data for v in part['verts']]
+    low=min(v[2] for v in coordinates)
+    high=max(v[2] for v in coordinates)
+    scale=1.8/(high-low)
+    palette=[]
+    for part in data:
+        geometry=bpy.data.meshes.new(part['name'])
+        geometry.from_pydata([(v[0]*scale, .08-(v[2]-low)*scale,v[1]*scale) for v in part['verts']],[],part['faces'])
+        obj=bpy.data.objects.new(part['name'],geometry)
+        bpy.context.scene.collection.objects.link(obj)
+        uv=geometry.uv_layers.new(name='UVMap0')
+        for polygon,mi in zip(geometry.polygons,part['materials']):
+            color=part['colors'][mi]
+            key=(tuple(color),part['emit'][mi])
+            if key not in palette: palette.append(key)
+            tile=palette.index(key)
+            for li in polygon.loop_indices: uv.data[li].uv=((tile+.5)/16,.5)
+        parts.append(obj)
     bpy.ops.object.select_all(action='DESELECT')
     for obj in parts: obj.select_set(True)
     bpy.context.view_layer.objects.active=parts[0]
@@ -47,9 +69,12 @@ def main():
     length=max(v.co.y for v in mesh.data.vertices)-min(v.co.y for v in mesh.data.vertices)
     assert abs(length-1.8)<.00001,length
     os.makedirs(OUT,exist_ok=True)
-    for suffix,colors in [('BML',[(.025,.03,.04,1),(.45,.48,.52,1),(.65,.9,1,1),(0,0,0,1)]),('EM',[(0,0,0,1),(0,0,0,1),(.2,.65,1,1),(0,0,0,1)])]:
-        img=bpy.data.images.new('saber_'+suffix,64,16,alpha=True)
-        img.pixels[:]=[c for y in range(16) for x in range(64) for c in colors[x//16]]
+    assert len(palette)<=16
+    for suffix in ('BML','EM'):
+        colors=[list(color) if suffix=='BML' or emit else [0,0,0,1] for color,emit in palette]
+        colors += [[0,0,0,1]]*(16-len(colors))
+        img=bpy.data.images.new('saber_'+suffix,256,16,alpha=True)
+        img.pixels[:]=[c for y in range(16) for x in range(256) for c in colors[x//16]]
         wb.atlas_to_tex(img,os.path.join(OUT,'one001_'+suffix+'.tex'))
         if suffix=='BML': albedo=img
     support.write_solid_tex(os.path.join(OUT,'one001_NM.tex'),(128,128,255,255),7)

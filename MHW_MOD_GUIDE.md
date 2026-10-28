@@ -1,5 +1,8 @@
 # 怪物猎人世界：PMX 换人 mod 指南（给 AI）
 
+- 2026-10-28 身高 / 光剑更新：用户指定普拉娜脚底至中央头顶约 1.4m，build4 根据不含光环的头顶量得 1.8592，整角色和 `pl001_0000` / `pl038_0020` 两套骨架以地面为锚缩放 0.753015。当前输出网格整体 Z 范围对应头顶至脚底 1.4m；注意这低于普通猎人约 1.524m，游戏中须检查步幅、攻击和地面接触。
+- 武器改用 `E:\edge下载\光剑_by_时间差不多了o_d73f04ea75d32432d2e844e7949f6f23\光剑.blend` 的实际几何与材质；Blender 5.2 转换评估后网格，柄和剑刃沿用原 1.8m武器骨 `MhBone_001`，保持实际尺寸，包含绿光发射材质。转换中间数据在 `C:\modemake\mhw_lightsaber\source_geometry.json`。
+
 - 光剑（2026-10-28）：`ptools/mhw_mod/build_lightsaber.py` 替换猎人小刀Ⅰ `wp/one/one001/mod/one001.mod3`，总长 1.800m（含柄），银黑柄、蓝白发光刃，刚绑原 `MhBone_001`。原版来源 `C:\modemake\mhw_alice\vanilla_one001`，输出 `C:\modemake\mhw_lightsaber\mod\nativePC`。MRL3 原 Uber_Mt 开启独立 EM 贴图及 emission factor 8；不改攻击距离和动作。导出回读验证长度和骨组，游戏中需检查握持、收刀和发光。
 
 ## 当前普拉娜（2026-10-28）

@@ -29,8 +29,10 @@ def bone_map():
 wb.bone_map = bone_map
 original_pack_atlas = wb.pack_atlas
 atlas_image = None
+crown_ids = set()
 def pack_atlas(mesh):
-    global atlas_image
+    global atlas_image, crown_ids
+    crown_ids = {i for p in mesh.data.polygons if mesh.data.materials[p.material_index].name in {'backhair','fronthair','fronthair.001','face'} for i in p.vertices}
     atlas_image = original_pack_atlas(mesh)
     if atlas_image:
         atlas_image.scale(2048, 2048)
@@ -75,10 +77,26 @@ def fit_joints(mesh, arm):
             delta += corrections.get(mesh.vertex_groups[membership.group].name, Vector((0,0,0))) * membership.weight
         vert.co += delta
     original_skin_legs(mesh, arm)
+    # Measure the central scalp, excluding halo and the off-centre ribbon.
+    center_head = [mesh.data.vertices[i].co.z for i in crown_ids if abs(mesh.data.vertices[i].co.x) < 0.045]
+    if not center_head: raise RuntimeError('Missing scalp measurement')
+    sole = min(v.co.z for v in mesh.data.vertices)
+    crown = max(center_head)
+    height = crown - sole
+    factor = 1.4 / height
+    pivot = Vector((0,0,sole))
+    for v in mesh.data.vertices: v.co = pivot + (v.co-pivot)*factor
+    wb.scale_bones(arm, factor, pivot)
+    mesh['PlanaHeightFactor']=factor
+    wb.log(f'petite crown height {height:.4f} -> 1.4000 factor {factor:.6f} sole {sole:.4f}')
 wb.skin_legs_like_luoxi = fit_joints
 
 def export_collection(col, path):
     originals = [o for o in col.all_objects if o.type == 'MESH']
+    if '038_0020' in path:
+        factor = originals[0].get('PlanaHeightFactor',1.0)
+        target_arm = next(o for o in col.all_objects if o.type=='ARMATURE')
+        wb.scale_bones(target_arm,factor,Vector((0,0,-1.04611015)))
     copies = []
     for obj in originals:
         if len(obj.data.loops) <= 30000:
