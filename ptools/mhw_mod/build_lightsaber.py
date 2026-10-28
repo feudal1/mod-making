@@ -1,4 +1,4 @@
-"""1.8 m blue lightsaber replacing Hunter's Knife I (one001)."""
+"""1.8 m blue lightsaber replacing Hunter's Knife I (bs_one001)."""
 import os, sys, math, shutil, json
 import bpy
 sys.path.insert(0, os.path.dirname(__file__))
@@ -6,13 +6,13 @@ import write_back as wb
 import write_back_alice as support
 from MHW_Model_Editor.addons.MHW_Model_Editor.modules.mrl3.file_mrl3 import readMrl3File, writeMrl3File
 ROOT = r'C:\modemake\mhw_lightsaber'
-SRC = r'C:\modemake\mhw_alice\vanilla_one001\wp\one\one001\mod'
-OUT = os.path.join(ROOT, 'mod', 'nativePC', 'wp', 'one', 'one001', 'mod')
-GAME = r'G:\SteamLibrary\steamapps\common\Monster Hunter World\nativePC\wp\one\one001\mod'
+SRC = r'C:\modemake\mhw_lightsaber\vanilla\wp\one\bs_one001\mod'
+OUT = os.path.join(ROOT, 'mod', 'nativePC', 'wp', 'one', 'bs_one001', 'mod')
+GAME = r'G:\SteamLibrary\steamapps\common\Monster Hunter World\nativePC\wp\one\bs_one001\mod'
 def main():
     bpy.ops.preferences.addon_enable(module='MHW_Model_Editor')
     bpy.context.preferences.addons['MHW_Model_Editor'].preferences.showConsole = False
-    objects = wb.import_mod3(os.path.join(SRC,'one001.mod3'), clear=True)
+    objects = wb.import_mod3(os.path.join(SRC,'bs_one001.mod3'), clear=True)
     col = wb.mod3_collection(objects)
     arm = next(o for o in objects if o.type == 'ARMATURE')
     original = wb.primary_mesh([o for o in objects if o.type == 'MESH'])
@@ -39,6 +39,7 @@ def main():
     coordinates=[v for part in data for v in part['verts']]
     low=min(v[2] for v in coordinates)
     high=max(v[2] for v in coordinates)
+    # The source holds its blade upright in world Z. Map that axis to weapon -Y.
     scale=1.8/(high-low)
     palette=[]
     for part in data:
@@ -75,17 +76,21 @@ def main():
         colors += [[0,0,0,1]]*(16-len(colors))
         img=bpy.data.images.new('saber_'+suffix,256,16,alpha=True)
         img.pixels[:]=[c for y in range(16) for x in range(256) for c in colors[x//16]]
-        wb.atlas_to_tex(img,os.path.join(OUT,'one001_'+suffix+'.tex'))
+        wb.atlas_to_tex(img,os.path.join(OUT,'plana_saber_'+suffix+'.tex'))
         if suffix=='BML': albedo=img
-    support.write_solid_tex(os.path.join(OUT,'one001_NM.tex'),(128,128,255,255),7)
-    support.write_solid_tex(os.path.join(OUT,'one001_RMT.tex'),(180,0,0,255),7)
-    support.write_solid_tex(os.path.join(OUT,'one001_XM.tex'),(0,0,0,255),7)
-    material=readMrl3File(os.path.join(SRC,'one001.mrl3'))
+    support.write_solid_tex(os.path.join(OUT,'plana_saber_NM.tex'),(128,128,255,255),7)
+    support.write_solid_tex(os.path.join(OUT,'plana_saber_RMT.tex'),(180,0,0,255),7)
+    support.write_solid_tex(os.path.join(OUT,'plana_saber_XM.tex'),(0,0,0,255),7)
+    material=readMrl3File(os.path.join(SRC,'bs_one001.mrl3'))
     material.parser()
+    for mat in material.materialList:
+        for resource in mat.resourceDict.values():
+            if isinstance(resource['value'],str):
+                resource['value']=resource['value'].replace('bs_one001_', 'plana_saber_')
     for mat in material.materialList:
         if mat.matInfo.materialName!='Ch_Wp_Mt__2': continue
         for resource in mat.resourceDict.values():
-            if resource['name']=='tEmissiveMap__disclosure': resource['value']=chr(92).join(['wp','one','one001','mod','one001_EM'])
+            if resource['name']=='tEmissiveMap__disclosure': resource['value']=chr(92).join(['wp','one','bs_one001','mod','plana_saber_EM'])
             for name,prop in resource.get('prop',{}).items():
                 if name=='fEmissiveMapFactor__uiColor': prop[0]=[8.,8.,8.]
                 if name=='fMetalic__uiUNorm': prop[0]=0.
@@ -101,10 +106,10 @@ def main():
                     if name.endswith('__uiColor') and prop[1]=='float[3]': prop[0]=list(prop[0])+[1.]
                 resource['props']=resource['prop']
     material.writeResourceBuffers()
-    writeMrl3File(material,os.path.join(OUT,'one001.mrl3'))
-    assert support.export_try(col,os.path.join(OUT,'one001.mod3'))
+    writeMrl3File(material,os.path.join(OUT,'bs_one001.mrl3'))
+    assert support.export_try(col,os.path.join(OUT,'bs_one001.mod3'))
     # Read the exported model, including its final bone binding.
-    imported=wb.import_mod3(os.path.join(OUT,'one001.mod3'),clear=True)
+    imported=wb.import_mod3(os.path.join(OUT,'bs_one001.mod3'),clear=True)
     verts=[v for o in imported if o.type=='MESH' for v in o.data.vertices]
     assert abs(max(v.co.y for v in verts)-min(v.co.y for v in verts)-1.8)<.0001
     for obj in imported:
@@ -112,6 +117,12 @@ def main():
         for v in obj.data.vertices:
             assert len(v.groups)==1 and obj.vertex_groups[v.groups[0].group].name=='MhBone_001'
     os.makedirs(GAME,exist_ok=True)
+    # Shield references the original shared textures; keep those vanilla.
+    for name in os.listdir(SRC):
+        if name.endswith('.tex') or name.startswith('bs_sld001.'):
+            shutil.copy2(os.path.join(SRC,name),os.path.join(OUT,name))
     for name in os.listdir(OUT): shutil.copy2(os.path.join(OUT,name),os.path.join(GAME,name))
     print('LIGHTSABER VERIFIED AND INSTALLED length=1.800m bone=MhBone_001',flush=True)
 if __name__=='__main__': main()
+
+

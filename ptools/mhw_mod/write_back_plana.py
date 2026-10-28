@@ -52,31 +52,7 @@ wb.material_verts = material_verts
 wb.rebind_bracelets = lambda mesh: wb.log('Plana: no bracelet reassignment')
 original_skin_legs = wb.skin_legs_like_luoxi
 def fit_joints(mesh, arm):
-    source = next(o for o in bpy.data.objects if o.type == 'ARMATURE' and o != arm and o.pose.bones.get('下半身'))
-    source_pelvis = wb.head_world(source, '下半身')
-    target_pelvis = wb.head_world(arm, 'MhBone_013')
-    scale = (wb.head_world(arm, 'MhBone_004') - target_pelvis).length / (wb.head_world(source, '頭') - source_pelvis).length
-    mapping, _ = original_bone_map()
-    corrections = {}
-    for source_name, target_name in mapping.items():
-        if not source_name.startswith(('肩.', '腕.', 'ひじ.', '手首.', '親指', '小指', '薬指', '中指', '人指')):
-            continue
-        pb = source.pose.bones.get(source_name)
-        target = arm.data.bones.get(target_name)
-        if pb is None or target is None:
-            continue
-        fitted = arm.matrix_world.inverted() @ ((source.matrix_world @ pb.head - source_pelvis) * scale + target_pelvis)
-        corrections[target_name] = target.head_local - fitted
-    for name in ('MhBone_006','MhBone_007','MhBone_008','MhBone_010','MhBone_011','MhBone_012'):
-        if name not in corrections:
-            raise RuntimeError('Missing source joint ' + name)
-        wb.log(f'joint alignment {name} delta {tuple(round(v,4) for v in corrections[name])}')
-    for vert in mesh.data.vertices:
-        delta = Vector((0,0,0))
-        for membership in vert.groups:
-            delta += corrections.get(mesh.vertex_groups[membership.group].name, Vector((0,0,0))) * membership.weight
-        vert.co += delta
-    original_skin_legs(mesh, arm)
+    # Preserve mesh geometry; do not reshape limbs to fit hunter joints.
     # Source hair follows the head; this does not hide the hunter hairstyle.
     wb.rigid_bind(mesh, list(crown_ids), 'MhBone_004')
     # Measure the central scalp, excluding halo and the off-centre ribbon.
@@ -85,25 +61,17 @@ def fit_joints(mesh, arm):
     sole = min(v.co.z for v in mesh.data.vertices)
     crown = max(center_head)
     height = crown - sole
-    factor = 1.4 / height
-    pivot = Vector((0,0,-1.04611015))
-    for v in mesh.data.vertices: v.co = pivot + (v.co-pivot)*factor
-    wb.scale_bones(arm, factor, pivot)
-    # Re-seat the lowest shoe vertex on the unchanged ground plane after scaling.
+    # Preserve the source model's proportions; only translate its sole to the
+    # hunter ground plane. No mesh or skeleton scaling is applied.
     zmin=min(v.co.z for v in mesh.data.vertices)
     for v in mesh.data.vertices: v.co.z += -1.04611015-zmin
-    mesh['PlanaHeightFactor']=factor
-    arm['PlanaHeightFactor']=factor
-    wb.log(f'petite crown height {height:.4f} -> 1.4000 factor {factor:.6f} sole {sole:.4f}')
+    mesh['PlanaHeightFactor']=1.0
+    arm['PlanaHeightFactor']=1.0
+    wb.log(f'original proportions crown height {height:.4f} sole {sole:.4f}')
 wb.skin_legs_like_luoxi = fit_joints
 
 def export_collection(col, path):
     originals = [o for o in col.all_objects if o.type == 'MESH']
-    if '038_0020' in path:
-        target_arm = next(o for o in col.all_objects if o.type=='ARMATURE')
-        factor = target_arm.get('PlanaHeightFactor',1.0)
-        target_arm = next(o for o in col.all_objects if o.type=='ARMATURE')
-        wb.scale_bones(target_arm,factor,Vector((0,0,-1.04611015)))
     copies = []
     for obj in originals:
         if len(obj.data.loops) <= 30000:
@@ -142,8 +110,6 @@ def export_collection(col, path):
         support.render_views([o for o in col.all_objects if o.type == 'MESH'], 'plana_' + os.path.basename(path))
         return support.export_try(col, path)
     finally:
-        if '038_0020' in path:
-            wb.scale_bones(target_arm,1.0/factor,Vector((0,0,-1.04611015)))
         for clone in copies:
             bpy.data.objects.remove(clone, do_unlink=True)
         for obj in originals:
@@ -159,3 +125,4 @@ if __name__ == '__main__':
     support.install_flat_maps()
     support.hide_hunter_faces()
     print('PLANA BUILD COMPLETE', flush=True)
+
