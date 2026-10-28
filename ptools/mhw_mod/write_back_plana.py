@@ -4,6 +4,7 @@ import sys
 import math
 import bmesh
 import bpy
+from mathutils import Vector
 sys.path.insert(0, os.path.dirname(__file__))
 import write_back as wb
 import write_back_alice as support
@@ -43,6 +44,38 @@ def material_verts(mesh, names):
         names = set(names) | {'backhair', 'fronthair', 'fronthair.001', 'halo'}
     return original_material_verts(mesh, names)
 wb.material_verts = material_verts
+
+# The generic bracelet heuristic belongs to the old Agent model; Plana's
+# wide sleeves/coat must retain their original torso blend.
+wb.rebind_bracelets = lambda mesh: wb.log('Plana: no bracelet reassignment')
+original_skin_legs = wb.skin_legs_like_luoxi
+def fit_joints(mesh, arm):
+    source = next(o for o in bpy.data.objects if o.type == 'ARMATURE' and o != arm and o.pose.bones.get('下半身'))
+    source_pelvis = wb.head_world(source, '下半身')
+    target_pelvis = wb.head_world(arm, 'MhBone_013')
+    scale = (wb.head_world(arm, 'MhBone_004') - target_pelvis).length / (wb.head_world(source, '頭') - source_pelvis).length
+    mapping, _ = original_bone_map()
+    corrections = {}
+    for source_name, target_name in mapping.items():
+        if not source_name.startswith(('肩.', '腕.', 'ひじ.', '手首.', '親指', '小指', '薬指', '中指', '人指')):
+            continue
+        pb = source.pose.bones.get(source_name)
+        target = arm.data.bones.get(target_name)
+        if pb is None or target is None:
+            continue
+        fitted = arm.matrix_world.inverted() @ ((source.matrix_world @ pb.head - source_pelvis) * scale + target_pelvis)
+        corrections[target_name] = target.head_local - fitted
+    for name in ('MhBone_006','MhBone_007','MhBone_008','MhBone_010','MhBone_011','MhBone_012'):
+        if name not in corrections:
+            raise RuntimeError('Missing source joint ' + name)
+        wb.log(f'joint alignment {name} delta {tuple(round(v,4) for v in corrections[name])}')
+    for vert in mesh.data.vertices:
+        delta = Vector((0,0,0))
+        for membership in vert.groups:
+            delta += corrections.get(mesh.vertex_groups[membership.group].name, Vector((0,0,0))) * membership.weight
+        vert.co += delta
+    original_skin_legs(mesh, arm)
+wb.skin_legs_like_luoxi = fit_joints
 
 def export_collection(col, path):
     originals = [o for o in col.all_objects if o.type == 'MESH']
