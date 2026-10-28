@@ -552,6 +552,28 @@ def hide_hair(mesh, arm):
     bmesh.ops.delete(bm, geom=list(remove_faces), context="FACES")
     loose = [vert for vert in bm.verts if not vert.link_faces]
     bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    # Close only small boundary loops on the back of the torso.  Preserve
+    # the large neckline/open hem and the remaining hood hair root.
+    pending_edges = {e for e in bm.edges if e.is_boundary}
+    patched = 0
+    while pending_edges:
+        edge = pending_edges.pop()
+        component = {edge}
+        stack = [edge]
+        while stack:
+            for vert in stack.pop().verts:
+                for other in vert.link_edges:
+                    if other in pending_edges:
+                        pending_edges.remove(other)
+                        component.add(other)
+                        stack.append(other)
+        vertices = {v for e in component for v in e.verts}
+        closed = all(sum(e in component for e in v.link_edges) == 2 for v in vertices)
+        if (closed and 3 <= len(component) <= 24
+                and all(v.co.y > 0.08 and -0.05 < v.co.z < 0.45 for v in vertices)):
+            result = bmesh.ops.holes_fill(bm, edges=list(component), sides=24)
+            patched += len(result.get("faces", []))
+    log(f"back small-hole patches {patched}")
 
     residual_side = sum(
         1 for faces in face_islands()
@@ -813,7 +835,10 @@ def main():
     hide_hair(mesh, mhw)
     lower_hood(mesh, mhw)
     bulk_body(mesh)
-    fit_mesh_height(mesh, target_height)
+    # Joint fitting above is in the hunter skeleton's unchanged rest space.
+    # Scaling around the soles here moves the head, sleeves and knees away
+    # from their pivots; keep the fitted coordinates for animation.
+    log(f"preserve joint fit; source height target {target_height:.3f} is diagnostic only")
     wb.normalize_weights(mesh)
     weight_report(mesh)
     zs = [v.co.z for v in mesh.data.vertices]

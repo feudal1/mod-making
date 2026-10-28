@@ -217,6 +217,8 @@ C:\Program Files (x86)\Steam\steamapps\common\Monster Hunter World
 
 ## 爱丽丝（2026-10-28 更新）
 
+- build31：关节拟合后禁止再调用 `fit_mesh_height` 全身缩放，否则袖子、头脸和膝盖会偏离未缩放的猎人骨架。源身高仅作诊断；当前网格范围 -1.046..0.899。背部补了 5 处小边界，但预览仍有三角瑕疵，不能宣称背部已修好。游戏动作仍需验收。
+
 - 源是 Tripo 自动骨架 FBX，不是 PMX：`E:\edge下载\爱丽丝_by_糕冷阿影_44ea811417404e925a5f23fa573e7f0a\tripo_convert_37cdfc31-e441-4790-8468-02f3321d4709.fbx`。入口 `ptools/mhw_mod/write_back_alice.py`。输出 `C:\modemake\mhw_alice\run_20261027\`。
 - 导入后脸朝 +X、左侧 +Y。写回前换成脸朝 -Y、左侧 -X，并翻面。骨名是 `L_`/`R_` 加 Twist，不是 Bip001。
 - 身高先用头骨—骨盆比例换算出 FBX 全身高度，再在腿落地、头套缩放和删发片之后等比校准网格；缩放锚点在脚底，因此全身高度保留原模型经游戏比例换算后的高度，脚底不漂移，猎人骨架不拉长。日志检查 `source height`、`full-body target` 和 `height restore`，缩放因子明显偏离 1 时还要检查源模型部件及腿部处理。
