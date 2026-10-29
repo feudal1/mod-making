@@ -17,13 +17,13 @@
 
 - Steam 买 **The Elder Scrolls V: Skyrim Special Edition**（App 489830）即可，周年版(AE)升级包非必需。
 - **安装库选 G:\SteamLibrary**（和 L4D2 同库）——绝对不要 Program Files，Mantella 要在游戏目录读写文件。
-- 装 **Mod Organizer 2**（MO2），后续 mod 全部走 MO2，不要手扔 Data。
+- **Mod Organizer 2**：便携版已解压在 **G:\ModOrganizer2\ModOrganizer.exe**（v2.5.2），后续 mod 全部走 MO2，不要手扔 Data。
 
 Nexus 清单（按装顺序；SE/AE 通用于当前 Steam 版）：
 
 | mod | Nexus ID | 说明 |
 |---|---|---|
-| SKSE | skse.silverlock.org | 下载对应 SE 当前版本的 SKSE64，解压到游戏根目录（MO2 外） |
+| SKSE | 30379 | **Nexus 下载**（silverlock 直链已停更）；1.7.104 对应 SKSE 2.3.1，解压到游戏根目录（MO2 外） |
 | Address Library for SKSE Plugins | 32444 | 必装 |
 | SkyUI | 12604 | Mantella MCM 菜单 |
 | UIExtensions | 17561 | 打字输入对话用（不装就只能麦克风） |
