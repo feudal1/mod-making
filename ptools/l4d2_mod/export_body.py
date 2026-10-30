@@ -24,11 +24,17 @@ DIRECT = {
     "頭": "ValveBiped.Bip01_Head1",
     "左肩": "ValveBiped.Bip01_L_Clavicle",
     "左腕": "ValveBiped.Bip01_L_UpperArm",
+    # Sleeve bones carry the arm mesh. They parent to the shoulder, so without
+    # this they collapse onto the clavicle and the arm stays in the A-pose.
+    "左腕袖": "ValveBiped.Bip01_L_UpperArm",
     "左ひじ": "ValveBiped.Bip01_L_Forearm",
+    "左ひじ袖": "ValveBiped.Bip01_L_Forearm",
     "左手首": "ValveBiped.Bip01_L_Hand",
     "右肩": "ValveBiped.Bip01_R_Clavicle",
     "右腕": "ValveBiped.Bip01_R_UpperArm",
+    "右腕袖": "ValveBiped.Bip01_R_UpperArm",
     "右ひじ": "ValveBiped.Bip01_R_Forearm",
+    "右ひじ袖": "ValveBiped.Bip01_R_Forearm",
     "右手首": "ValveBiped.Bip01_R_Hand",
     "左足": "ValveBiped.Bip01_L_Thigh",
     "左足D": "ValveBiped.Bip01_L_Thigh",

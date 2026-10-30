@@ -14,10 +14,10 @@ from ptools.l4d2_mod.vpk import VPKArchive, install_loose_materials, write_vpk
 from ptools.l4d2_mod.vtf import alpha_mode, write_vtf
 
 
-GAME = Path(r"F:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2")
-STUDIOMDL = Path(r"F:\SteamLibrary\steamapps\common\Left 4 Dead 2\bin\studiomdl.exe")
-BLENDER = Path(r"C:\modemake\tools\blender-4.2.23-windows-x64\blender.exe")
-TEXCONV = Path(r"C:\modemake\tools\texconv.exe")
+GAME = Path(r"G:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2")
+STUDIOMDL = Path(r"G:\SteamLibrary\steamapps\common\Left 4 Dead 2\bin\studiomdl.exe")
+BLENDER = Path(r"D:\blender\blender-4.2.23-windows-x64\blender.exe")
+TEXCONV = Path(r"C:\modemake\fo4_suoming\tools\texconv.exe")
 EXPORT = Path(__file__).with_name("export_body.py")
 
 
@@ -48,6 +48,7 @@ class Build:
     height_from_model: bool = False
     vertex_budget: int | None = None
     decimate_group: str = "hair"
+    merge_existing: bool = False
 
 
 SI = Build(
@@ -381,8 +382,12 @@ def stage_includes() -> list[Path]:
 
 
 def install(models: list[tuple[str, Path]]) -> Path:
-    files: dict[str, bytes] = {}
     build = cfg()
+    addon = GAME / "addons" / build.addon_name
+    files: dict[str, bytes] = {}
+    if build.merge_existing and addon.is_file():
+        archive = VPKArchive(addon)
+        files = {item.name: archive.extract(item) for item in archive.files}
     info = f'''"AddonInfo"
 {{
 \taddonSteamAppID 550
@@ -399,7 +404,6 @@ def install(models: list[tuple[str, Path]]) -> Path:
     for item in mat_root.iterdir():
         if item.suffix.lower() in {".vtf", ".vmt"}:
             files[f"materials/models/survivors/{build.mat}/{item.name}"] = item.read_bytes()
-    addon = GAME / "addons" / build.addon_name
     print("loose materials", install_loose_materials(GAME, files))
     write_vpk(addon, files)
     listed = VPKArchive(addon)
