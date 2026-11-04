@@ -124,6 +124,7 @@ python -m ptools.blender_skill.sifu_migrate --pmx "D:/models/model.pmx"
 - 面部权重：`repair_face_weights()` 把头周围混入的 spine/teeth/tongue 并回 head。
 - 尾巴：`sifu_tail` 宿主骨 spine_01 → spine_02 → pelvis；根段向宿主过渡约 8 厘米。
 - `capture_tail_landmarks` 比较骨名，不要用 `is` 比 Blender 骨对象身份。
+- 艾莲校服 PMX 的尾链命名为 `尾_0_1` … `尾_20_1`；尾骨识别需包含 `^尾(?:_|\d|$)`。迁移报告若显示无尾骨，不能直接打包：本模型应识别 21 根尾骨，尾巴顶点的腿骨动作位移应为 0。
 
 ## PSKX 源流程（pskx 顶替 PMX 生态位）
 

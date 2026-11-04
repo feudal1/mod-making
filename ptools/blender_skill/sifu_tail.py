@@ -8,7 +8,7 @@ vertices onto it with a graded falloff plus an anchor blend at the root.
 """
 import re
 
-TAIL_BONE_PATTERN = re.compile(r'尻尾|しっぽ|尾巴|tail|テール', re.I)
+TAIL_BONE_PATTERN = re.compile(r'尻尾|しっぽ|尾巴|^尾(?:_|\d|$)|tail|テール', re.I)
 TAIL_LAYER_NAME = 'mmd_tail'
 # 尾链根的宿主骨：MMD 里挂在"上半身1"，游戏骨架按此顺序找第一个存在的
 ANCHOR_CANDIDATES = ('spine_01', 'spine_02', 'pelvis')
