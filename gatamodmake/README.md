@@ -15,7 +15,7 @@ python gatamodmake/build.py --source 'E:\edge下载\Rice 4.5_by_bili_6888704929_
 
 产物：`dist/ricebuddy/dlc.rpf`；中间文件与预览：`work/rice_buddy.blend`、`work/rice_preview.png`。`work/verification.json` 记录实际打包二进制的权重、索引、UV、贴图、组件和骨架检查。
 
-DLC 使用 Legacy 人物流路径：`common/data/peds.meta` 注册人物，`%PLATFORM%/models/cdimages/peds/ricebuddy.rpf` 提供 YDD/YFT/YMT/YTD；`content.xml` 必须将模型 archive 声明为 `PEDSTREAM_FILE`，并由 `setup2.xml` 的 `GROUP_STARTUP` changeset 同时启用两项。普通 `RPF_FILE` 虽能让 RageOpenV 打开外层 DLC，却不会把人物作为 ped stream 注册。
+DLC 按 Legacy AddonPeds 实际格式打包：`setup2.xml` 指向 `appdata.xml`，根目录 `peds.rpf` 以 `PEDSTREAM_FILE` 注册，根目录 `peds.meta` 由启动 changeset 启用。内层 RPF 用公开 AddonPeds 样例作格式种子，保留游戏可识别的版本字段；从空 archive 新建得到的低版本 RPF 可能被游戏忽略，即使第三方解析器能读回。
 
 ## 转换策略与限制
 

@@ -70,12 +70,12 @@ def extract(game):
     print('Template extracted:',dest)
 
 
-def make_rpf(files):
-    archive = PackFile.create()
+def make_rpf(files, seed=None):
+    archive = PackFile.import_rpf(io.BytesIO(seed),'seed.rpf') if seed else PackFile.create()
     for name, data in files.items():
         # importer creates parent directories and detects RSC7 resources.
         entry = PackFileEntry.import_file(archive,name,io.BytesIO(data),Path(name).name)
-        archive.add_entry(entry,allow_override=False)
+        archive.add_entry(entry,allow_override=True)
     stream = io.BytesIO()
     PackFile.export_rpf(archive,stream)
     return stream.getvalue()
@@ -86,7 +86,9 @@ def package():
     stream_dir = ROOT/'dist/stream'
     for ext in ('.ymt','.ytd'):
         shutil.copy2(template/(TEMPLATE+ext),stream_dir/(MODEL+ext))
-    ped_archive = make_rpf({p.name:p.read_bytes() for p in stream_dir.iterdir() if p.suffix in ('.ydd','.yft','.ytd','.ymt')})
+    reference = VPath(ROOT/'vendor/addonpeds-reference.dlc.rpf')
+    ped_seed = (reference/'peds.rpf').read_bytes()
+    ped_archive = make_rpf({p.name:p.read_bytes() for p in stream_dir.iterdir() if p.suffix in ('.ydd','.yft','.ytd','.ymt')},ped_seed)
     ped_path='peds.rpf'
     setup = f'''<?xml version="1.0" encoding="UTF-8"?>
 <SSetupData>
@@ -109,7 +111,8 @@ def package():
              'peds.meta':(template/'peds.meta').read_bytes(),'peds.rpf':ped_archive}
     output = ROOT/f'dist/{PACK}/dlc.rpf'
     output.parent.mkdir(parents=True,exist_ok=True)
-    output.write_bytes(make_rpf(files))
+    dlc_seed = reference.read_bytes()
+    output.write_bytes(make_rpf(files,dlc_seed))
     # Read back through an independent virtual-path traversal of nested RPFs.
     packed = VPath(output)/'peds.rpf'
     loaded = try_load_asset(packed/(MODEL+'.ydd'))
@@ -117,8 +120,12 @@ def package():
     for ext in ('.ydd','.yft','.ymt','.ytd'):
         path=packed/(MODEL+ext)
         assert path.read_bytes()==(stream_dir/(MODEL+ext)).read_bytes()
+    inner_header=(packed.read_bytes()[:8])
+    inner_version=int.from_bytes(inner_header[4:8],'little')
+    assert inner_version>=12, f'Ped stream RPF version is unsupported: {inner_version}'
     manifest={'model':MODEL,'sha256':hashlib.sha256(output.read_bytes()).hexdigest(),
               'bytes':output.stat().st_size,'archive_roundtrip':'passed',
+              'ped_stream_rpf_version':inner_version,
               'game_validation':'not_run'}
     (ROOT/'dist/manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     print(json.dumps(manifest,indent=2))

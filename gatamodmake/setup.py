@@ -14,6 +14,7 @@ FILES={
  'szio-1.3.0.dev9-py3-none-any.whl':('https://files.pythonhosted.org/packages/2b/ab/acf9bbf9efbedf9e68f3d53bcdb9d8f95f0ce73798d4639a0022c749e86b/szio-1.3.0.dev9-py3-none-any.whl','48e387e842003810ac185c3dffc1d6af5e856ad03fd3a9761dc556585c234bf2'),
  'pymateria-0.2.0-cp311-cp311-win_amd64.whl':('https://static.cfx.re/whl/pymateria-0.2.0-cp311-cp311-win_amd64.whl','e476d7a96984861c72b15780b981d7f8be0bb75e449032e63910d24595e0ac1d'),
  'peds-example.meta':('https://raw.githubusercontent.com/Infronixinteractive/fxmanifest-metafile-peds/abc7eaeb0914f169c15ed8c2781422bf56015c7f/peds.meta','b2a393e9ce872560ad4f13a031b05c863dcb6d78e2fa12b1aa66e93a3fbc68b2'),
+ 'addonpeds-reference.dlc.rpf':('https://raw.githubusercontent.com/Vint0x/GTA-5-Addon-Peds/main/GTA%205%20Addon%20Peds/AddonPeds/addonpeds/dlc.rpf','02d01e3fe9649262e7171672f2ff65c5d4772d0059821d5d6d30c41000cb907c'),
  'RageOpenV.zip':('https://github.com/Chiheb-Bacha/RageOpenV/releases/download/v1.0/RageOpenV.zip','c39d574caa9db4462b20110e87a8229e48deeb2819883800c8e54f1c6c80548c'),
 }
 

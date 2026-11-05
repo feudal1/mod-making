@@ -34,6 +34,9 @@ def verify():
     enabled={item.text for item in content.findall('./contentChangeSets/Item/filesToEnable/Item')}
     assert enabled=={ped_path,metadata_path}
     archive=root/'peds.rpf'
+    inner_header=archive.read_bytes()[:8]
+    assert inner_header[:4]==b'7FPR'
+    assert int.from_bytes(inner_header[4:8],'little')>=12, 'Ped stream RPF header is too old'
     data=try_load_asset(archive/'rice_buddy.ydd')
     skeleton=try_load_asset(archive/'rice_buddy.yft').drawable.skeleton
     assert len(skeleton.bones)==100
