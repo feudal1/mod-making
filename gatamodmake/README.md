@@ -15,6 +15,8 @@ python gatamodmake/build.py --source 'E:\edge下载\Rice 4.5_by_bili_6888704929_
 
 产物：`dist/ricebuddy/dlc.rpf`；中间文件与预览：`work/rice_buddy.blend`、`work/rice_preview.png`。`work/verification.json` 记录实际打包二进制的权重、索引、UV、贴图、组件和骨架检查。
 
+DLC 使用 Legacy 常规人物包路径：`common/data/peds.meta` 注册人物，`%PLATFORM%/models/cdimages/peds/ricebuddy.rpf` 提供 YDD/YFT/YMT/YTD，`setup2.xml` 的 `GROUP_STARTUP` changeset 同时启用两项。不要把它们打包到 DLC 根目录的 `peds.meta` / `peds.rpf`。
+
 ## 转换策略与限制
 
 - MMD Tools 导入比例 0.08，保留原始文件。筛除 MMD 边缘/顶点顺序辅助组，只使用变形骨骼权重；辅助骨按最近映射祖先归并，最多四权重并归一化。
