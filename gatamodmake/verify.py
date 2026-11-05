@@ -18,13 +18,13 @@ def verify():
     manifest=json.loads((ROOT/'dist/manifest.json').read_text())
     assert hashlib.sha256(dlc.read_bytes()).hexdigest()==manifest['sha256']
     root=VPath(dlc)
-    for filename in ('content.xml','setup2.xml','common/data/peds.meta'):
+    for filename in ('appdata.xml','setup2.xml','peds.meta'):
         ET.fromstring((root/filename).read_bytes())
-    assert ET.fromstring((root/'common/data/peds.meta').read_bytes()).findtext('InitDatas/Item/Name')=='rice_buddy'
-    content=ET.fromstring((root/'content.xml').read_bytes())
+    assert ET.fromstring((root/'peds.meta').read_bytes()).findtext('InitDatas/Item/Name')=='rice_buddy'
+    content=ET.fromstring((root/'appdata.xml').read_bytes())
     files={item.findtext('filename'):item for item in content.findall('dataFiles/Item')}
-    ped_path='dlc_ricebuddy:/%PLATFORM%/models/cdimages/peds/ricebuddy.rpf'
-    metadata_path='dlc_ricebuddy:/common/data/peds.meta'
+    ped_path='o_ricebuddy:/peds.rpf'
+    metadata_path='o_ricebuddy:/peds.meta'
     assert files[ped_path].find('disabled').get('value')=='true'
     assert files[ped_path].findtext('fileType')=='PEDSTREAM_FILE'
     assert files[metadata_path].find('disabled').get('value')=='true'
@@ -33,7 +33,7 @@ def verify():
     assert startup=='RICEBUDDY_AUTOGEN'
     enabled={item.text for item in content.findall('./contentChangeSets/Item/filesToEnable/Item')}
     assert enabled=={ped_path,metadata_path}
-    archive=root/'x64/models/cdimages/peds/ricebuddy.rpf'
+    archive=root/'peds.rpf'
     data=try_load_asset(archive/'rice_buddy.ydd')
     skeleton=try_load_asset(archive/'rice_buddy.yft').drawable.skeleton
     assert len(skeleton.bones)==100

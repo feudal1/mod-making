@@ -87,35 +87,31 @@ def package():
     for ext in ('.ymt','.ytd'):
         shutil.copy2(template/(TEMPLATE+ext),stream_dir/(MODEL+ext))
     ped_archive = make_rpf({p.name:p.read_bytes() for p in stream_dir.iterdir() if p.suffix in ('.ydd','.yft','.ytd','.ymt')})
-    ped_path=f'%PLATFORM%/models/cdimages/peds/{PACK}.rpf'
+    ped_path='peds.rpf'
     setup = f'''<?xml version="1.0" encoding="UTF-8"?>
 <SSetupData>
- <deviceName>dlc_{PACK}</deviceName><datFile>content.xml</datFile>
+ <deviceName>o_{PACK}</deviceName><datFile>appdata.xml</datFile>
  <timeStamp>11/05/2026 00:00:00</timeStamp><nameHash>{PACK}</nameHash>
- <contentChangeSets />
  <contentChangeSetGroups><Item><NameHash>GROUP_STARTUP</NameHash><ContentChangeSets><Item>{PACK.upper()}_AUTOGEN</Item></ContentChangeSets></Item></contentChangeSetGroups>
- <startupScript /><scriptCallstackSize value="0"/>
  <type>EXTRACONTENT_COMPAT_PACK</type><order value="40"/><minorOrder value="0"/>
- <isLevelPack value="false"/><dependencyPackHash/><requiredVersion/><subPackCount value="0"/>
 </SSetupData>'''
     content = f'''<?xml version="1.0" encoding="UTF-8"?>
 <CDataFileMgr__ContentsOfDataFileXml>
  <disabledFiles/><includedXmlFiles/><includedDataFiles/>
  <dataFiles>
-  <Item><filename>dlc_{PACK}:/{ped_path}</filename><fileType>PEDSTREAM_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="true"/></Item>
-  <Item><filename>dlc_{PACK}:/common/data/peds.meta</filename><fileType>PED_METADATA_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="false"/></Item>
+  <Item><filename>o_{PACK}:/{ped_path}</filename><fileType>PEDSTREAM_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="true"/></Item>
+  <Item><filename>o_{PACK}:/peds.meta</filename><fileType>PED_METADATA_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="false"/></Item>
  </dataFiles>
- <contentChangeSets><Item><changeSetName>{PACK.upper()}_AUTOGEN</changeSetName><filesToDisable/><filesToEnable><Item>dlc_{PACK}:/{ped_path}</Item><Item>dlc_{PACK}:/common/data/peds.meta</Item></filesToEnable><txdToLoad/><txdToUnload/><residentResources/><unregisterResources/></Item></contentChangeSets>
+ <contentChangeSets><Item><changeSetName>{PACK.upper()}_AUTOGEN</changeSetName><filesToDisable/><filesToEnable><Item>o_{PACK}:/{ped_path}</Item><Item>o_{PACK}:/peds.meta</Item></filesToEnable><txdToLoad/><txdToUnload/><residentResources/><unregisterResources/></Item></contentChangeSets>
  <patchFiles/>
 </CDataFileMgr__ContentsOfDataFileXml>'''
-    files = {'setup2.xml':setup.encode(),'content.xml':content.encode(),
-             'common/data/peds.meta':(template/'peds.meta').read_bytes(),
-             f'x64/models/cdimages/peds/{PACK}.rpf':ped_archive}
+    files = {'setup2.xml':setup.encode(),'appdata.xml':content.encode(),
+             'peds.meta':(template/'peds.meta').read_bytes(),'peds.rpf':ped_archive}
     output = ROOT/f'dist/{PACK}/dlc.rpf'
     output.parent.mkdir(parents=True,exist_ok=True)
     output.write_bytes(make_rpf(files))
     # Read back through an independent virtual-path traversal of nested RPFs.
-    packed = VPath(output)/f'x64/models/cdimages/peds/{PACK}.rpf'
+    packed = VPath(output)/'peds.rpf'
     loaded = try_load_asset(packed/(MODEL+'.ydd'))
     assert loaded is not None and len(loaded.drawables)==8
     for ext in ('.ydd','.yft','.ymt','.ytd'):
