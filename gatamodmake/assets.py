@@ -100,9 +100,9 @@ def package():
  <disabledFiles/><includedXmlFiles/><includedDataFiles/>
  <dataFiles>
   <Item><filename>dlc_{PACK}:/peds.meta</filename><fileType>PED_METADATA_FILE</fileType><overlay value="true"/><disabled value="false"/><persistent value="true"/></Item>
-  <Item><filename>dlc_{PACK}:/peds.rpf</filename><fileType>RPF_FILE</fileType><overlay value="true"/><disabled value="true"/><persistent value="true"/></Item>
+ <Item><filename>dlc_{PACK}:/peds.rpf</filename><fileType>RPF_FILE</fileType><overlay value="true"/><disabled value="false"/><persistent value="true"/></Item>
  </dataFiles>
- <contentChangeSets><Item><changeSetName>{PACK}_AUTOGEN</changeSetName><filesToDisable/><filesToEnable><Item>dlc_{PACK}:/peds.rpf</Item></filesToEnable><txdToLoad/><txdToUnload/><residentResources/><unregisterResources/></Item></contentChangeSets>
+ <contentChangeSets><Item><changeSetName>{PACK}_AUTOGEN</changeSetName><filesToDisable/><filesToEnable/><txdToLoad/><txdToUnload/><residentResources/><unregisterResources/></Item></contentChangeSets>
  <patchFiles/>
 </CDataFileMgr__ContentsOfDataFileXml>'''
     files = {'setup2.xml':setup.encode(),'content.xml':content.encode(),

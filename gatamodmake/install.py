@@ -53,10 +53,20 @@ def main():
     config.set('Companion','Model','rice_buddy')
     import io
     buffer=io.StringIO();config.write(buffer)
+    rage_ini=game/'RageOpenV.ini'
+    rage_config=configparser.ConfigParser()
+    if rage_ini.is_file():
+        rage_config.read(rage_ini,encoding='utf-8-sig')
+    for section,key in (('log','device'),('log','info'),('log','mods'),('log','rpf')):
+        if not rage_config.has_section(section):
+            rage_config.add_section(section)
+        rage_config.set(section,key,'true')
+    rage_buffer=io.StringIO();rage_config.write(rage_buffer)
     files={game/'RageOpenV.asi':(ROOT/'vendor/RageOpenV/RageOpenV.asi').read_bytes(),
            game/'newmods/dlcpacks/ricebuddy/dlc.rpf':(ROOT/'dist/ricebuddy/dlc.rpf').read_bytes(),
            dlclist:xml,game/'GameBuddyStory.asi':args.asi.read_bytes(),
-           ini:buffer.getvalue().encode('utf-8')}
+           ini:buffer.getvalue().encode('utf-8'),
+           rage_ini:rage_buffer.getvalue().encode('utf-8')}
     backup=Path(r'E:\my_data\gta5-mod-backups')/('ricebuddy-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
     backup.mkdir(parents=True,exist_ok=False)
     manifest=[]

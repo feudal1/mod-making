@@ -21,6 +21,11 @@ def verify():
     for filename in ('content.xml','setup2.xml','peds.meta'):
         ET.fromstring((root/filename).read_bytes())
     assert ET.fromstring((root/'peds.meta').read_bytes()).findtext('InitDatas/Item/Name')=='rice_buddy'
+    content=ET.fromstring((root/'content.xml').read_bytes())
+    files={item.findtext('filename'):item for item in content.findall('dataFiles/Item')}
+    ped_archive=files['dlc_ricebuddy:/peds.rpf']
+    assert ped_archive.find('disabled').get('value')=='false'
+    assert not content.findall('.//contentChangeSets/Item/filesToEnable/Item')
     data=try_load_asset(root/'peds.rpf/rice_buddy.ydd')
     skeleton=try_load_asset(root/'peds.rpf/rice_buddy.yft').drawable.skeleton
     assert len(skeleton.bones)==100
