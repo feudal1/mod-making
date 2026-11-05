@@ -1,0 +1,283 @@
+"""Run inside Blender 4.5, via build.py. Local game assets never enter Git."""
+import json
+import math
+import sys
+import subprocess
+from collections import defaultdict
+from pathlib import Path
+
+import addon_utils
+import bpy
+from mathutils import Vector
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / 'vendor'))
+sys.path.append(str(ROOT / 'vendor/python'))
+addon_utils.enable('mmd_tools', default_set=True)
+addon_utils.enable('Sollumz', default_set=True)
+assert bpy.context.preferences.addons.get('Sollumz'), 'Sollumz registration failed'
+
+from Sollumz.sollumz_properties import SollumType, LODLevel
+from Sollumz.ydr.shader_materials import create_shader
+from Sollumz.ydd.yddexport import export_ydd
+from Sollumz.iecontext import ExportContext, ExportSettings, export_context_scope
+from szio.gta5 import AssetTarget, AssetFormat, AssetVersion, try_load_asset
+from szio.jenkhash import name_to_hash
+
+
+def bone_map(arm):
+    basic = {'下半身': 'SKEL_Pelvis', '上半身': 'SKEL_Spine0',
+             '上半身2': 'SKEL_Spine2', '上半身3': 'SKEL_Spine3',
+             '首': 'SKEL_Neck_1', '頭': 'SKEL_Head'}
+    for side, prefix in [('左', 'L'), ('右', 'R')]:
+        for jp, gta in [('肩', 'Clavicle'), ('腕', 'UpperArm'), ('ひじ', 'Forearm'),
+                        ('手首', 'Hand'), ('足', 'Thigh'), ('足D', 'Thigh'),
+                        ('ひざ', 'Calf'), ('ひざD', 'Calf'), ('足首', 'Foot'),
+                        ('足首D', 'Foot'), ('つま先', 'Toe0'), ('足先EX', 'Toe0')]:
+            basic[side + jp] = f'SKEL_{prefix}_{gta}'
+        for finger, num in [('親指', 0), ('人指', 1), ('中指', 2), ('薬指', 3), ('小指', 4)]:
+            for index in range(3):
+                digit = index if num == 0 else index + 1
+                basic[side + finger + '０１２３'[digit]] = f'SKEL_{prefix}_Finger{num}{index}'
+    direct = {b.name: basic[b.mmd_bone.name_j] for b in arm.pose.bones if b.mmd_bone.name_j in basic}
+    resolved = {}
+    for bone in arm.data.bones:
+        ancestor = bone
+        while ancestor and ancestor.name not in direct:
+            ancestor = ancestor.parent
+        resolved[bone.name] = direct[ancestor.name] if ancestor else 'SKEL_Pelvis'
+    return direct, resolved
+
+
+def convert_materials(mesh):
+    from Sollumz.tools.meshhelper import get_uv_map_name
+    mesh.data.uv_layers[0].name = get_uv_map_name(0)
+    texture_dir = ROOT/'work/textures'
+    texture_dir.mkdir(parents=True,exist_ok=True)
+    def dds_image(image):
+        source_path = Path(bpy.path.abspath(image.filepath))
+        if image.source == 'GENERATED':
+            source_path = texture_dir/(image.name+'.png')
+            image.filepath_raw = str(source_path)
+            image.file_format = 'PNG'
+            image.save()
+        dest = texture_dir/(source_path.stem+'.dds')
+        if not dest.is_file() or dest.stat().st_mtime < source_path.stat().st_mtime:
+            subprocess.run([str(ROOT/'vendor/texconv.exe'),'-nologo','-y','-f','BC3_UNORM',
+                            '-o',str(texture_dir),str(source_path)],check=True)
+        converted = bpy.data.images.load(str(dest),check_existing=True)
+        return converted
+    for index, old in enumerate(list(mesh.data.materials)):
+        image = next((n.image for n in old.node_tree.nodes if n.type == 'TEX_IMAGE'
+                      and n.name == 'mmd_base_tex' and n.image), None)
+        if image is None:
+            raise ValueError(f'Missing diffuse texture: {old.name}')
+        image.filepath = bpy.path.abspath(image.filepath)
+        if not Path(image.filepath).is_file():
+            raise FileNotFoundError(image.filepath)
+        # Cutout preserves the hair cards and eyebrow silhouettes without GTA alpha sorting.
+        mat = create_shader('ped_default_cutout.sps')
+        mat.name = 'rice_' + old.name
+        diffuse = mat.node_tree.nodes.get('DiffuseSampler')
+        assert diffuse is not None
+        diffuse.image = dds_image(image)
+        diffuse.texture_properties.embedded = True
+        for sampler, color in [('BumpSampler', (0.5,0.5,1,1)),
+                               ('SpecSampler', (0,0,0,1)),
+                               ('TextureSamplerDiffPal', (1,1,1,1))]:
+            node = mat.node_tree.nodes.get(sampler)
+            if node:
+                image_name = 'rice_' + sampler
+                flat = bpy.data.images.get(image_name) or bpy.data.images.new(image_name,4,4,alpha=True)
+                flat.colorspace_settings.name = 'Non-Color'
+                flat.generated_color = color
+                flat.pixels[:] = list(color)*16
+                flat.update()
+                node.image = dds_image(flat)
+                node.texture_properties.embedded = True
+        mesh.data.materials[index] = mat
+
+
+def retarget(mesh, source, target):
+    # PMX morph basis would otherwise overwrite the converted vertex positions at render/export.
+    mesh.shape_key_clear()
+    direct, resolved = bone_map(source)
+    available = set(target.data.bones.keys())
+    resolved = {n: t if t in available else 'SKEL_Pelvis' for n, t in resolved.items()}
+    # Representatives use primary deform joints, not MMD duplicate D/IK controls.
+    representatives = {}
+    for name, target_name in direct.items():
+        representatives.setdefault(target_name, source.data.bones[name])
+    chains = {'SKEL_Pelvis': 'SKEL_Spine0', 'SKEL_Spine0': 'SKEL_Spine2',
+              'SKEL_Spine2': 'SKEL_Neck_1', 'SKEL_Spine3': 'SKEL_Neck_1',
+              'SKEL_Neck_1': 'SKEL_Head'}
+    for side in ('L', 'R'):
+        for a, b in [('Clavicle', 'UpperArm'), ('UpperArm', 'Forearm'), ('Forearm', 'Hand'),
+                     ('Thigh', 'Calf'), ('Calf', 'Foot'), ('Foot', 'Toe0')]:
+            chains[f'SKEL_{side}_{a}'] = f'SKEL_{side}_{b}'
+    transforms = {}
+    for name, bone in representatives.items():
+        if name not in available:
+            continue
+        src = source.matrix_world @ bone.head_local
+        dst = target.matrix_world @ target.data.bones[name].head_local
+        end = chains.get(name)
+        rotation, scale = None, 1.12
+        if end in representatives and end in available and name != 'SKEL_Pelvis':
+            a = source.matrix_world @ representatives[end].head_local - src
+            b = target.matrix_world @ target.data.bones[end].head_local - dst
+            if min(a.length, b.length) > 0.001:
+                rotation = a.rotation_difference(b)
+                scale = b.length/a.length if any(part in name for part in ('Thigh','Calf','Foot','Arm','Hand')) else 1.12
+        transforms[name] = src, dst, rotation, scale
+    weights = []
+    vertices = []
+    for vertex in mesh.data.vertices:
+        grouped = defaultdict(float)
+        for g in vertex.groups:
+            name = mesh.vertex_groups[g.group].name
+            if name in resolved:
+                grouped[resolved[name]] += g.weight
+        influences = sorted(grouped.items(), key=lambda x: -x[1])[:4]
+        total = sum(w for _, w in influences)
+        if total < 1e-8:
+            raise ValueError(f'Unweighted vertex {vertex.index}')
+        influences = [(n, w / total) for n, w in influences]
+        pos = mesh.matrix_world @ vertex.co
+        converted = Vector((0, 0, 0))
+        for name, weight in influences:
+            src, dst, rot, scale = transforms.get(name, transforms['SKEL_Pelvis'])
+            offset = (pos - src) * scale
+            converted += (dst + (rot @ offset if rot else offset)) * weight
+        vertices.append(target.matrix_world.inverted() @ converted)
+        weights.append(influences)
+    mesh.parent = None
+    mesh.matrix_parent_inverse.identity()
+    mesh.matrix_world.identity()
+    mesh.vertex_groups.clear()
+    for name in sorted(available):
+        mesh.vertex_groups.new(name=name)
+    for vertex, pos, influences in zip(mesh.data.vertices, vertices, weights):
+        vertex.co = pos
+        for name, weight in influences:
+            mesh.vertex_groups[name].add([vertex.index], weight, 'REPLACE')
+    mesh.modifiers.clear()
+    modifier = mesh.modifiers.new('GTA skeleton', 'ARMATURE')
+    modifier.object = target
+    for name, color in [('Color 1', (1,1,1,1)), ('Color 2', (0,0,0,1))]:
+        attr = mesh.data.color_attributes.get(name) or mesh.data.color_attributes.new(name=name,type='BYTE_COLOR',domain='CORNER')
+        for value in attr.data:
+            value.color = color
+    return {'vertices': len(vertices), 'source_bones': len(source.data.bones),
+            'target_bones': len(target.data.bones), 'mapped_joints': len(direct),
+            'max_influences': max(map(len, weights))}
+
+
+def render_preview(mesh):
+    from mathutils import Vector
+    scene = bpy.context.scene
+    bpy.context.view_layer.update()
+    points = [mesh.matrix_world @ v.co for v in mesh.data.vertices]
+    lo = Vector(tuple(min(v[i] for v in points) for i in range(3)))
+    hi = Vector(tuple(max(v[i] for v in points) for i in range(3)))
+    center = (hi + lo) / 2
+    camera_data = bpy.data.cameras.new('Preview')
+    camera = bpy.data.objects.new('Preview', camera_data)
+    scene.collection.objects.link(camera)
+    camera.location = center + Vector((2.4, -4.5, 1.1))
+    camera.rotation_euler = (center - camera.location).to_track_quat('-Z', 'Y').to_euler()
+    camera_data.type = 'ORTHO'
+    camera_data.ortho_scale = (hi.z - lo.z) * 1.25
+    scene.camera = camera
+    for location, energy, size in [((1, -3, 4), 400, 4), ((-3, -1, 1), 250, 3)]:
+        data = bpy.data.lights.new('Studio', 'AREA')
+        data.energy, data.shape, data.size = energy, 'DISK', size
+        light = bpy.data.objects.new('Studio', data)
+        scene.collection.objects.link(light)
+        light.location = center + Vector(location)
+        light.rotation_euler = (center-light.location).to_track_quat('-Z', 'Y').to_euler()
+    scene.world.color = (0.15, 0.15, 0.15)
+    scene.render.engine = 'CYCLES'
+    scene.cycles.samples = 24
+    scene.render.resolution_x, scene.render.resolution_y = 720, 900
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = 'PNG'
+    scene.render.filepath = str(ROOT/'work/rice_preview.png')
+    bpy.ops.render.render(write_still=True)
+    return {'min': list(lo), 'max': list(hi)}
+
+
+def main():
+    args = sys.argv[sys.argv.index('--')+1:]
+    source = Path(args[0]).resolve()
+    template = ROOT/'work/template'
+    bpy.ops.object.select_all(action='SELECT')
+    bpy.ops.object.delete(use_global=False)
+    assert bpy.ops.mmd_tools.import_model(filepath=str(source), scale=0.08) == {'FINISHED'}
+    mesh = max((o for o in bpy.data.objects if o.type == 'MESH'), key=lambda o: len(o.data.vertices))
+    arm = mesh.find_armature()
+    assert arm is not None
+    source_objects = list(bpy.data.objects)
+    convert_materials(mesh)
+    assert bpy.ops.sollumz.import_assets(directory=str(template),
+        files=[{'name':'a_f_y_hipster_02.ydd'}], use_custom_settings=True,
+        dwd_import_external_skeleton='FROM_DIR') == {'FINISHED'}
+    target = bpy.data.objects['a_f_y_hipster_02']
+    bpy.context.view_layer.update()
+    report = retarget(mesh, arm, target)
+    drawables = list(target.children)
+    # Keep all dictionary component hashes required by the original variation metadata.
+    # The full character is stored in each upper-body alternative; other parts are invisible.
+    upper_hashes = {name_to_hash(f'uppr_{i:03}_r') for i in range(10)}
+    upper = [o for o in drawables if name_to_hash(o.name) in upper_hashes]
+    if not upper:
+        raise ValueError('No upper-body component in template')
+    for drawable in drawables:
+        for obj in list(drawable.children_recursive):
+            bpy.data.objects.remove(obj, do_unlink=True)
+        model = mesh.copy()
+        model.data = mesh.data.copy()
+        model.name = 'rice_model'
+        bpy.context.collection.objects.link(model)
+        model.parent = drawable
+        model.matrix_parent_inverse.identity()
+        model.sollum_type = SollumType.DRAWABLE_MODEL
+        if drawable not in upper:
+            # A degenerate triangle keeps variation entries valid without stock body fragments.
+            model.data.clear_geometry()
+            model.data.from_pydata([(0,0,0)]*3, [], [(0,1,2)])
+            group = model.vertex_groups.get('SKEL_Pelvis') or model.vertex_groups.new(name='SKEL_Pelvis')
+            group.add([0,1,2],1,'REPLACE')
+            if not model.data.uv_layers:
+                model.data.uv_layers.new(name='UVMap 0')
+            model.hide_render = True
+        for level in (LODLevel.HIGH, LODLevel.MEDIUM, LODLevel.LOW, LODLevel.VERYLOW):
+            model.sz_lods.get_lod(level).mesh = model.data
+        model.sz_lods.active_lod_level = LODLevel.HIGH
+        if drawable != upper[0]:
+            model.hide_render = True
+    for obj in source_objects:
+        bpy.data.objects.remove(obj, do_unlink=True)
+    target.name = 'rice_buddy'
+    for obj in bpy.data.objects:
+        if obj.type=='ARMATURE':
+            obj.show_in_front = True
+    out = ROOT/'dist/stream'
+    out.mkdir(parents=True, exist_ok=True)
+    target_format = AssetTarget(AssetFormat.NATIVE, AssetVersion.GEN8)
+    with export_context_scope(ExportContext('rice_buddy', ExportSettings((target_format,), exclude_skeleton=True))):
+        bundle = export_ydd(target)
+        assert bundle and bundle.main_asset.drawables
+        bundle.save(out, (target_format,))
+    exported = try_load_asset(out/'rice_buddy.ydd')
+    assert exported is not None and len(exported.drawables) == len(drawables)
+    report['drawables'] = len(exported.drawables)
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'work/rice_buddy.blend'))
+    visible = next(o for o in upper[0].children if o.type=='MESH')
+    report['bounds'] = render_preview(visible)
+    (ROOT/'work/build_report.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
+    print('BUILD_OK',json.dumps(report))
+
+
+if __name__ == '__main__':
+    main()

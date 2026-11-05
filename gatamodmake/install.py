@@ -1,0 +1,81 @@
+"""Install via RageOpenV's documented newmods device; never rewrite base RPFs."""
+import argparse
+import configparser
+import datetime
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+ROOT=Path(__file__).resolve().parent
+sys.path.append(str(ROOT/'vendor/python'))
+from szio import VPath
+from verify import verify
+
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--game',type=Path,default=Path(r'G:\SteamLibrary\steamapps\common\Grand Theft Auto V'))
+    parser.add_argument('--asi',required=True,type=Path,help='Freshly built GameBuddyStory.asi with Model INI support')
+    args=parser.parse_args()
+    game=args.game.resolve()
+    if not (game/'GTA5.exe').is_file() or not (game/'ScriptHookV.dll').is_file() or not args.asi.is_file():
+        raise SystemExit('Missing game, ScriptHookV or built companion ASI')
+    running=subprocess.run(['tasklist','/FI','IMAGENAME eq GTA5.exe','/FO','CSV','/NH'],capture_output=True,text=True)
+    if 'gta5.exe' in running.stdout.lower():
+        raise SystemExit('Exit GTA5 first; no installed files changed')
+    if any((game/n).exists() for n in ('OpenIV.asi','OpenRPF.asi','ClosedIV.asi')):
+        raise SystemExit('Existing RPF loader found; reconcile loaders before installing RageOpenV')
+    verify()
+    dlclist=game/'newmods/common/data/dlclist.xml'
+    if dlclist.is_file():
+        tree=ET.parse(dlclist)
+    else:
+        modded=game/'mods/update/update.rpf'
+        source=VPath(modded if modded.is_file() else game/'update/update.rpf')/'common/data/dlclist.xml'
+        tree=ET.ElementTree(ET.fromstring(source.read_bytes()))
+    paths=tree.getroot().find('Paths')
+    assert paths is not None
+    if not any((p.text or '').lower().strip().rstrip('/')=='dlcpacks:/ricebuddy' for p in paths):
+        ET.SubElement(paths,'Item').text='dlcpacks:/ricebuddy/'
+    ET.indent(tree)
+    xml=ET.tostring(tree.getroot(),encoding='utf-8',xml_declaration=True)
+    # Preserve user INI settings while selecting the new companion.
+    config=configparser.ConfigParser()
+    ini=game/'GameBuddyStory.ini'
+    if ini.is_file():
+        config.read(ini,encoding='utf-8-sig')
+    if not config.has_section('Companion'):
+        config.add_section('Companion')
+    config.set('Companion','Model','rice_buddy')
+    import io
+    buffer=io.StringIO();config.write(buffer)
+    files={game/'RageOpenV.asi':(ROOT/'vendor/RageOpenV/RageOpenV.asi').read_bytes(),
+           game/'newmods/dlcpacks/ricebuddy/dlc.rpf':(ROOT/'dist/ricebuddy/dlc.rpf').read_bytes(),
+           dlclist:xml,game/'GameBuddyStory.asi':args.asi.read_bytes(),
+           ini:buffer.getvalue().encode('utf-8')}
+    backup=Path(r'E:\my_data\gta5-mod-backups')/('ricebuddy-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
+    backup.mkdir(parents=True,exist_ok=False)
+    manifest=[]
+    for dest,data in files.items():
+        relative=dest.relative_to(game)
+        old=backup/relative
+        exists=dest.is_file()
+        if exists:
+            old.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copy2(dest,old)
+        manifest.append({'path':str(relative),'existed':exists,'sha256':hashlib.sha256(data).hexdigest()})
+    (backup/'restore.json').write_text(json.dumps({'game':str(game),'files':manifest},indent=2),encoding='utf-8')
+    for dest,data in files.items():
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        dest.write_bytes(data)
+        assert hashlib.sha256(dest.read_bytes()).hexdigest()==hashlib.sha256(data).hexdigest()
+    print('Installed and hash verified. Game validation still required.')
+    print('Backup:',backup)
+
+
+if __name__=='__main__':
+    main()

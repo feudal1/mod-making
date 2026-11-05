@@ -1,0 +1,132 @@
+"""Read local templates and package a standalone Legacy ped DLC. Python 3.11."""
+import argparse
+import copy
+import hashlib
+import io
+import json
+import shutil
+import sys
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+ROOT = Path(__file__).resolve().parent
+sys.path.append(str(ROOT/'vendor/python'))
+from szio import VPath
+from szio.gta5 import try_load_asset
+from pymateria.rpf7 import PackFile, PackFileEntry
+
+TEMPLATE = 'a_f_y_hipster_02'
+MODEL = 'rice_buddy'
+PACK = 'ricebuddy'
+
+
+def extract(game):
+    game = VPath(game)
+    folder = game/'x64v.rpf/models/cdimages/componentpeds_a_f_y.rpf'
+    dest = ROOT/'work/template'
+    dest.mkdir(parents=True,exist_ok=True)
+    for ext in ('.ydd','.yft','.ymt','.ytd'):
+        source = folder/(TEMPLATE+ext)
+        (dest/source.name).write_bytes(source.read_bytes())
+    for path in ('update/update.rpf/common/data/peds.meta','common.rpf/data/peds.meta'):
+        source = game/path
+        if not source.is_file():
+            continue
+        root = ET.fromstring(source.read_bytes())
+        ped = next((p for p in root.findall('.//InitDatas/Item') if p.findtext('Name')==TEMPLATE),None)
+        if ped is None:
+            continue
+        ped = copy.deepcopy(ped)
+        ped.find('Name').text = MODEL
+        model_root = ET.Element('CPedModelInfo__InitDataList')
+        ET.SubElement(model_root,'residentTxd')
+        ET.SubElement(model_root,'residentAnims')
+        ET.SubElement(model_root,'InitDatas').append(ped)
+        ET.indent(model_root)
+        ET.ElementTree(model_root).write(dest/'peds.meta',encoding='utf-8',xml_declaration=True)
+        break
+    else:
+        # Legacy stores core metadata in binary peds.ymt on this installation.
+        # Use the pinned public addon-ped example, with female movement metadata.
+        model_root = ET.parse(ROOT/'vendor/peds-example.meta').getroot()
+        ped = model_root.find('InitDatas/Item')
+        assert ped is not None
+        values = {'Name':MODEL,'ClipDictionaryName':'move_f@generic',
+                  'ExpressionSetName':'expr_set_ambient_female','Pedtype':'CIVFEMALE',
+                  'MovementClipSet':'move_f@multiplayer',
+                  'DefaultGestureClipSet':'ANIM_GROUP_GESTURE_F_GENERIC',
+                  'FacialClipsetGroupName':'facial_clipset_group_gen_female',
+                  'DefaultVisemeClipSet':'ANIM_GROUP_VISEMES_F_LO',
+                  'PoseMatcherName':'Female','PoseMatcherProneName':'Female_prone',
+                  'PedCapsuleName':'STANDARD_FEMALE','RelationshipGroup':'CIVFEMALE',
+                  'Personality':'STREAMED_FEMALE'}
+        for key,value in values.items():
+            node=ped.find(key)
+            if node is None:
+                node=ET.SubElement(ped,key)
+            node.text=value
+        ET.indent(model_root)
+        ET.ElementTree(model_root).write(dest/'peds.meta',encoding='utf-8',xml_declaration=True)
+    print('Template extracted:',dest)
+
+
+def make_rpf(files):
+    archive = PackFile.create()
+    for name, data in files.items():
+        # importer creates parent directories and detects RSC7 resources.
+        entry = PackFileEntry.import_file(archive,name,io.BytesIO(data),Path(name).name)
+        archive.add_entry(entry,allow_override=False)
+    stream = io.BytesIO()
+    PackFile.export_rpf(archive,stream)
+    return stream.getvalue()
+
+
+def package():
+    template = ROOT/'work/template'
+    stream_dir = ROOT/'dist/stream'
+    for ext in ('.yft','.ymt','.ytd'):
+        shutil.copy2(template/(TEMPLATE+ext),stream_dir/(MODEL+ext))
+    # All original component hashes and their variation table remain intact.
+    stream = make_rpf({p.name:p.read_bytes() for p in stream_dir.iterdir() if p.suffix in ('.ydd','.yft','.ytd','.ymt')})
+    setup = f'''<?xml version="1.0" encoding="UTF-8"?>
+<SSetupData>
+ <deviceName>dlc_{PACK}</deviceName><datFile>content.xml</datFile>
+ <timeStamp>11/05/2026 00:00:00</timeStamp><nameHash>{PACK}</nameHash>
+ <contentChangeSetGroups><Item><NameHash>GROUP_STARTUP</NameHash><ContentChangeSets><Item>{PACK}_AUTOGEN</Item></ContentChangeSets></Item></contentChangeSetGroups>
+ <type>EXTRACONTENT_COMPAT_PACK</type><order value="40"/><minorOrder value="0"/>
+</SSetupData>'''
+    content = f'''<?xml version="1.0" encoding="UTF-8"?>
+<CDataFileMgr__ContentsOfDataFileXml>
+ <disabledFiles/><includedXmlFiles/><includedDataFiles/>
+ <dataFiles>
+  <Item><filename>dlc_{PACK}:/peds.meta</filename><fileType>PED_METADATA_FILE</fileType><overlay value="true"/><disabled value="false"/><persistent value="true"/></Item>
+  <Item><filename>dlc_{PACK}:/peds.rpf</filename><fileType>RPF_FILE</fileType><overlay value="true"/><disabled value="true"/><persistent value="true"/></Item>
+ </dataFiles>
+ <contentChangeSets><Item><changeSetName>{PACK}_AUTOGEN</changeSetName><filesToDisable/><filesToEnable><Item>dlc_{PACK}:/peds.rpf</Item></filesToEnable><txdToLoad/><txdToUnload/><residentResources/><unregisterResources/></Item></contentChangeSets>
+ <patchFiles/>
+</CDataFileMgr__ContentsOfDataFileXml>'''
+    files = {'setup2.xml':setup.encode(),'content.xml':content.encode(),
+             'peds.meta':(template/'peds.meta').read_bytes(),'peds.rpf':stream}
+    output = ROOT/f'dist/{PACK}/dlc.rpf'
+    output.parent.mkdir(parents=True,exist_ok=True)
+    output.write_bytes(make_rpf(files))
+    # Read back through an independent virtual-path traversal of nested RPFs.
+    packed = VPath(output)/'peds.rpf'
+    loaded = try_load_asset(packed/(MODEL+'.ydd'))
+    assert loaded is not None and len(loaded.drawables)==8
+    for ext in ('.ydd','.yft','.ymt','.ytd'):
+        path=packed/(MODEL+ext)
+        assert path.read_bytes()==(stream_dir/(MODEL+ext)).read_bytes()
+    manifest={'model':MODEL,'sha256':hashlib.sha256(output.read_bytes()).hexdigest(),
+              'bytes':output.stat().st_size,'archive_roundtrip':'passed',
+              'game_validation':'not_run'}
+    (ROOT/'dist/manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
+    print(json.dumps(manifest,indent=2))
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser()
+    parser.add_argument('action',choices=['extract','package'])
+    parser.add_argument('--game',default=r'G:\SteamLibrary\steamapps\common\Grand Theft Auto V')
+    args=parser.parse_args()
+    extract(args.game) if args.action=='extract' else package()
