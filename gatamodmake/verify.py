@@ -26,6 +26,7 @@ def verify():
     ped_path='dlc_ricebuddy:/%PLATFORM%/models/cdimages/peds/ricebuddy.rpf'
     metadata_path='dlc_ricebuddy:/common/data/peds.meta'
     assert files[ped_path].find('disabled').get('value')=='true'
+    assert files[ped_path].findtext('fileType')=='PEDSTREAM_FILE'
     assert files[metadata_path].find('disabled').get('value')=='true'
     setup=ET.fromstring((root/'setup2.xml').read_bytes())
     startup=setup.findtext('./contentChangeSetGroups/Item/ContentChangeSets/Item')

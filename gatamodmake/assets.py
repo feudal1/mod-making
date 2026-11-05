@@ -102,7 +102,7 @@ def package():
 <CDataFileMgr__ContentsOfDataFileXml>
  <disabledFiles/><includedXmlFiles/><includedDataFiles/>
  <dataFiles>
-  <Item><filename>dlc_{PACK}:/{ped_path}</filename><fileType>RPF_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="true"/></Item>
+  <Item><filename>dlc_{PACK}:/{ped_path}</filename><fileType>PEDSTREAM_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="true"/></Item>
   <Item><filename>dlc_{PACK}:/common/data/peds.meta</filename><fileType>PED_METADATA_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="false"/></Item>
  </dataFiles>
  <contentChangeSets><Item><changeSetName>{PACK.upper()}_AUTOGEN</changeSetName><filesToDisable/><filesToEnable><Item>dlc_{PACK}:/{ped_path}</Item><Item>dlc_{PACK}:/common/data/peds.meta</Item></filesToEnable><txdToLoad/><txdToUnload/><residentResources/><unregisterResources/></Item></contentChangeSets>
