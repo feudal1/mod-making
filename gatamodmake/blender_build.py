@@ -108,28 +108,46 @@ def retarget(mesh, source, target):
     representatives = {}
     for name, target_name in direct.items():
         representatives.setdefault(target_name, source.data.bones[name])
-    chains = {'SKEL_Pelvis': 'SKEL_Spine0', 'SKEL_Spine0': 'SKEL_Spine2',
-              'SKEL_Spine2': 'SKEL_Neck_1', 'SKEL_Spine3': 'SKEL_Neck_1',
-              'SKEL_Neck_1': 'SKEL_Head'}
-    for side in ('L', 'R'):
-        for a, b in [('Clavicle', 'UpperArm'), ('UpperArm', 'Forearm'), ('Forearm', 'Hand'),
-                     ('Thigh', 'Calf'), ('Calf', 'Foot'), ('Foot', 'Toe0')]:
-            chains[f'SKEL_{side}_{a}'] = f'SKEL_{side}_{b}'
-    transforms = {}
-    for name, bone in representatives.items():
-        if name not in available:
-            continue
-        src = source.matrix_world @ bone.head_local
-        dst = target.matrix_world @ target.data.bones[name].head_local
-        end = chains.get(name)
-        rotation, scale = None, 1.12
-        if end in representatives and end in available and name != 'SKEL_Pelvis':
-            a = source.matrix_world @ representatives[end].head_local - src
-            b = target.matrix_world @ target.data.bones[end].head_local - dst
-            if min(a.length, b.length) > 0.001:
-                rotation = a.rotation_difference(b)
-                scale = b.length/a.length if any(part in name for part in ('Thigh','Calf','Foot','Arm','Hand')) else 1.12
-        transforms[name] = src, dst, rotation, scale
+    # Keep GTA local rotation axes/tags, move rest joints to the untouched PMX.
+    # One translation recenters the entire character at the game's pelvis origin.
+    offset = (target.matrix_world @ target.data.bones['SKEL_Pelvis'].head_local
+              - source.matrix_world @ representatives['SKEL_Pelvis'].head_local)
+    old = {b.name: b.matrix_local.copy() for b in target.data.bones}
+    heads = {name: target.matrix_world.inverted() @ (source.matrix_world @ b.head_local + offset)
+             for name,b in representatives.items() if name in available}
+    # GTA has one extra spine joint between the mapped lower and upper torso.
+    for name in ('SKEL_Spine1',):
+        if name in available:
+            low, high = 'SKEL_Spine0', 'SKEL_Spine2'
+            ratio = ((old[name].translation-old[low].translation).length /
+                     (old[high].translation-old[low].translation).length)
+            heads[name] = heads[low].lerp(heads[high], ratio)
+    def fitted_head(bone):
+        if bone.name not in heads:
+            if bone.parent:
+                heads[bone.name] = fitted_head(bone.parent) + old[bone.name].translation-old[bone.parent.name].translation
+            else:
+                heads[bone.name] = old[bone.name].translation.copy()
+        return heads[bone.name]
+    for b in target.data.bones:
+        fitted_head(b)
+    bpy.context.view_layer.objects.active = target
+    bpy.ops.object.mode_set(mode='EDIT')
+    for b in target.data.edit_bones:
+        b.use_connect = False
+    for b in target.data.edit_bones:
+        matrix = old[b.name].copy()
+        matrix.translation = heads[b.name]
+        b.matrix = matrix
+        # Tail length is for editing/inspection; keep GTA axes for animation compatibility.
+        if b.name in representatives:
+            src_bone = representatives[b.name]
+            b.length = max(0.005, src_bone.length)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.context.view_layer.update()
+    joint_error = max((target.data.bones[n].head_local-heads[n]).length for n in heads)
+    assert joint_error < 1e-6
+    source_positions = [mesh.matrix_world @ v.co for v in mesh.data.vertices]
     weights = []
     vertices = []
     for vertex in mesh.data.vertices:
@@ -144,12 +162,7 @@ def retarget(mesh, source, target):
             raise ValueError(f'Unweighted vertex {vertex.index}')
         influences = [(n, w / total) for n, w in influences]
         pos = mesh.matrix_world @ vertex.co
-        converted = Vector((0, 0, 0))
-        for name, weight in influences:
-            src, dst, rot, scale = transforms.get(name, transforms['SKEL_Pelvis'])
-            offset = (pos - src) * scale
-            converted += (dst + (rot @ offset if rot else offset)) * weight
-        vertices.append(target.matrix_world.inverted() @ converted)
+        vertices.append(target.matrix_world.inverted() @ (pos + offset))
         weights.append(influences)
     mesh.parent = None
     mesh.matrix_parent_inverse.identity()
@@ -168,9 +181,33 @@ def retarget(mesh, source, target):
         attr = mesh.data.color_attributes.get(name) or mesh.data.color_attributes.new(name=name,type='BYTE_COLOR',domain='CORNER')
         for value in attr.data:
             value.color = color
+    bpy.context.view_layer.update()
+    evaluated = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    evaluated_mesh = evaluated.to_mesh()
+    error = max((target.matrix_world @ v.co - offset - original).length
+                for v,original in zip(evaluated_mesh.vertices,source_positions))
+    evaluated.to_mesh_clear()
+    assert error < 2e-6, f'Rest mesh changed: {error}'
+    # Save source positions and fitted rest skeleton independently for binary regression.
+    import numpy as np
+    np.save(ROOT/'work/source_positions.npy', [list(target.matrix_world.inverted() @ (v+offset)) for v in source_positions])
+    from Sollumz.ydr.ydrexport import create_skeleton
+    skeleton = create_skeleton(target)
+    (ROOT/'work/fitted_skeleton.json').write_text(json.dumps([
+        {'name':b.name,'tag':b.tag,'parent':b.parent_index,'position':list(b.position),
+         'rotation':list(b.rotation),'scale':list(b.scale)} for b in skeleton.bones],indent=2),encoding='utf-8')
+    # Patch the native YFT skeleton directly, preserving opaque template shader/physics data.
+    import pymateria.gta5.gen8 as pmg8
+    from szio.gta5.native.adapters.drawable import _save_skeleton_native
+    fragment = pmg8.Fragment.import_rsc(ROOT/'work/template/a_f_y_hipster_02.yft').result
+    _save_skeleton_native(skeleton, fragment.drawable)
+    pmg8.Fragment.export_rsc(fragment, ROOT/'dist/stream/rice_buddy.yft')
     return {'vertices': len(vertices), 'source_bones': len(source.data.bones),
             'target_bones': len(target.data.bones), 'mapped_joints': len(direct),
-            'max_influences': max(map(len, weights))}
+            'max_influences': max(map(len, weights)), 'mesh_rest_max_error_m': error,
+            'skeleton_joint_max_error_m': joint_error, 'mesh_change':'translation_only',
+            'mesh_translation':list(offset)}
+
 
 
 def render_preview(mesh):
@@ -224,6 +261,7 @@ def main():
         dwd_import_external_skeleton='FROM_DIR') == {'FINISHED'}
     target = bpy.data.objects['a_f_y_hipster_02']
     bpy.context.view_layer.update()
+    (ROOT/'dist/stream').mkdir(parents=True,exist_ok=True)
     report = retarget(mesh, arm, target)
     drawables = list(target.children)
     # Keep all dictionary component hashes required by the original variation metadata.

@@ -84,7 +84,7 @@ def make_rpf(files):
 def package():
     template = ROOT/'work/template'
     stream_dir = ROOT/'dist/stream'
-    for ext in ('.yft','.ymt','.ytd'):
+    for ext in ('.ymt','.ytd'):
         shutil.copy2(template/(TEMPLATE+ext),stream_dir/(MODEL+ext))
     # All original component hashes and their variation table remain intact.
     stream = make_rpf({p.name:p.read_bytes() for p in stream_dir.iterdir() if p.suffix in ('.ydd','.yft','.ytd','.ymt')})

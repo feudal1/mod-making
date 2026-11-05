@@ -24,6 +24,17 @@ def verify():
     data=try_load_asset(root/'peds.rpf/rice_buddy.ydd')
     skeleton=try_load_asset(root/'peds.rpf/rice_buddy.yft').drawable.skeleton
     assert len(skeleton.bones)==100
+    fitted=json.loads((ROOT/'work/fitted_skeleton.json').read_text(encoding='utf-8'))
+    for bone,expected in zip(skeleton.bones,fitted):
+        assert bone.tag==expected['tag'] and bone.parent_index==expected['parent']
+        assert np.allclose(list(bone.position),expected['position'],atol=1e-6,rtol=0)
+        assert np.allclose(list(bone.rotation),expected['rotation'],atol=1e-6,rtol=0)
+    template_skeleton=try_load_asset(ROOT/'work/template/a_f_y_hipster_02.yft').drawable.skeleton
+    assert any(not np.allclose(list(a.position),list(b.position),atol=1e-5)
+               for a,b in zip(skeleton.bones,template_skeleton.bones)), 'Old YFT skeleton copied back'
+    source=np.load(ROOT/'work/source_positions.npy')
+    source_lookup={tuple(p) for p in np.round(source,5)}
+    binary_mesh_error=0.0
     assert len(data.drawables)==8
     geometries=vertices=triangles=0
     for name,drawable in data.drawables.items():
@@ -45,12 +56,20 @@ def verify():
                         geometries+=1; vertices+=len(vb); triangles+=len(g.index_buffer)//3
                     if not is_upper:
                         assert np.allclose(vb['Position'],0), 'Stock geometry leaked into addon'
+                    else:
+                        for point in np.unique(vb['Position'],axis=0):
+                            if tuple(np.round(point.astype(float),5)) not in source_lookup:
+                                error=float(np.sqrt(((source-point)**2).sum(axis=1).min()))
+                                binary_mesh_error=max(binary_mesh_error,error)
+                                assert error<2e-6, f'Exported mesh stretched: {error}'
         for shader in drawable.shader_group.shaders:
             diffuse=next(p.value for p in shader.parameters if name_to_hash(p.name)==name_to_hash('DiffuseSampler'))
             texture=next(t for n,t in drawable.shader_group.embedded_textures.items() if name_to_hash(n)==name_to_hash(diffuse))
             assert texture.data.read_bytes().startswith(b'DDS ')
     report={'binary_validation':'passed','high_lod_geometries':geometries,
             'high_lod_vertices_with_uv_splits':vertices,'high_lod_triangles':triangles,
+            'source_shape_preserved':True,'external_skeleton_matches_fitted':True,
+            'binary_mesh_unmatched_max_error_m':binary_mesh_error,
             'game_validation':'not_run'}
     (ROOT/'work/verification.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
     print(json.dumps(report,indent=2))
