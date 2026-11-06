@@ -109,6 +109,44 @@ def make_rpf(files, seed=None, strip_seed=False):
     return stream.getvalue()
 
 
+def pack_xml(pack):
+    """Retail-format setup2.xml + content.xml (mp2025_01/mpheist convention).
+
+    deviceName dlc_<PACK>, datFile content.xml, ped stream at
+    %PLATFORM%/models/cdimages/peds/<pack>_streamedpeds.rpf, metadata at
+    common/data/peds.meta. The 2015 o_/appdata.xml form is not registered
+    by current builds.
+    """
+    dev = f'dlc_{pack}'
+    dev_upper = f'dlc_{pack.upper()}'
+    cs = f'{pack.upper()}_AUTOGEN'
+    stream = f'{dev}:/%PLATFORM%/models/cdimages/peds/{pack}_streamedpeds.rpf'
+    meta = f'{dev}:/common/data/peds.meta'
+    setup = f'''<?xml version="1.0" encoding="UTF-8"?>
+<SSetupData>
+  <deviceName>{dev_upper}</deviceName>
+  <datFile>content.xml</datFile>
+  <timeStamp>11/05/2026 00:00:00</timeStamp>
+  <nameHash>{pack.upper()}</nameHash>
+  <contentChangeSets />
+  <contentChangeSetGroups><Item><NameHash>GROUP_STARTUP</NameHash><ContentChangeSets><Item>{cs}</Item></ContentChangeSets></Item></contentChangeSetGroups>
+  <startupScript /><scriptCallstackSize value="0" />
+  <type>EXTRACONTENT_COMPAT_PACK</type><order value="1"/><minorOrder value="0"/>
+  <isLevelPack value="false" /><dependencyPackHash /><requiredVersion /><subPackCount value="0"/>
+</SSetupData>'''
+    content = f'''<?xml version="1.0" encoding="utf-8"?>
+<CDataFileMgr__ContentsOfDataFileXml>
+  <disabledFiles /><includedXmlFiles /><includedDataFiles />
+  <dataFiles>
+    <Item><filename>{stream}</filename><fileType>PEDSTREAM_FILE</fileType><overlay value="false" /><disabled value="true" /><persistent value="true" /></Item>
+    <Item><filename>{meta}</filename><fileType>PED_METADATA_FILE</fileType><overlay value="false" /><disabled value="true" /><persistent value="false" /></Item>
+  </dataFiles>
+  <contentChangeSets><Item><changeSetName>{cs}</changeSetName><mapChangeSetData /><filesToInvalidate /><filesToDisable /><filesToEnable><Item>{stream}</Item><Item>{meta}</Item></filesToEnable><txdToLoad /><txdToUnload /><residentResources /><unregisterResources /></Item></contentChangeSets>
+  <patchFiles />
+</CDataFileMgr__ContentsOfDataFileXml>'''
+    return (b'\xef\xbb\xbf' + setup.encode(), b'\xef\xbb\xbf' + content.encode())
+
+
 def package(model=MODEL, pack=PACK):
     template = ROOT/'work/template'
     stream_dir = ROOT/'dist/stream'
@@ -118,35 +156,18 @@ def package(model=MODEL, pack=PACK):
     ped_seed = (reference/'peds.rpf').read_bytes()
     ped_archive = make_rpf({p.name:p.read_bytes() for p in stream_dir.iterdir()
                             if p.suffix in ('.ydd','.yft','.ytd','.ymt') and p.stem==model},ped_seed,strip_seed=True)
-    ped_path='peds.rpf'
-    setup = f'''<?xml version="1.0" encoding="UTF-8"?>
-<SSetupData>
- <deviceName>o_{pack}</deviceName><datFile>appdata.xml</datFile>
- <timeStamp>11/05/2026 00:00:00</timeStamp><nameHash>{pack}</nameHash>
- <contentChangeSetGroups><Item><NameHash>GROUP_STARTUP</NameHash><ContentChangeSets><Item>{pack.upper()}_AUTOGEN</Item></ContentChangeSets></Item></contentChangeSetGroups>
- <startupScript /><scriptCallstackSize value="0" />
- <type>EXTRACONTENT_COMPAT_PACK</type><order value="1"/><minorOrder value="0"/>
- <isLevelPack value="false" /><dependencyPackHash /><requiredVersion /><subPackCount value="0"/>
-</SSetupData>'''
-    content = f'''<?xml version="1.0" encoding="UTF-8"?>
-<CDataFileMgr__ContentsOfDataFileXml>
- <disabledFiles/><includedXmlFiles/><includedDataFiles/>
- <dataFiles>
-  <Item><filename>o_{pack}:/{ped_path}</filename><fileType>PEDSTREAM_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="true"/></Item>
- <Item><filename>o_{pack}:/ap_m.xml</filename><fileType>PED_METADATA_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="false"/></Item>
- </dataFiles>
- <contentChangeSets><Item><changeSetName>{pack.upper()}_AUTOGEN</changeSetName><mapChangeSetData/><filesToInvalidate/><filesToDisable/><filesToEnable><Item>o_{pack}:/{ped_path}</Item><Item>o_{pack}:/ap_m.xml</Item></filesToEnable><txdToLoad/><txdToUnload/><residentResources/><unregisterResources/></Item></contentChangeSets>
- <patchFiles/>
-</CDataFileMgr__ContentsOfDataFileXml>'''
+    ped_path=f'x64/models/cdimages/peds/{pack}_streamedpeds.rpf'
+    meta_path='common/data/peds.meta'
+    setup_xml, content_xml = pack_xml(pack)
     meta_buf = io.BytesIO(ped_metadata(model))
-    files = {'setup2.xml':b'\xef\xbb\xbf'+setup.encode(),'appdata.xml':b'\xef\xbb\xbf'+content.encode(),
-             'ap_m.xml':b'\xef\xbb\xbf'+meta_buf.getvalue(),'peds.rpf':ped_archive}
+    files = {'setup2.xml':setup_xml,'content.xml':content_xml,
+             meta_path:b'\xef\xbb\xbf'+meta_buf.getvalue(),ped_path:ped_archive}
     output = ROOT/f'dist/{pack}/dlc.rpf'
     output.parent.mkdir(parents=True,exist_ok=True)
     dlc_seed = reference.read_bytes()
-    output.write_bytes(make_rpf(files,dlc_seed))
+    output.write_bytes(make_rpf(files,dlc_seed,strip_seed=True))
     # Read back through an independent virtual-path traversal of nested RPFs.
-    packed = VPath(output)/'peds.rpf'
+    packed = VPath(output)/ped_path
     loaded = try_load_asset(packed/(model+'.ydd'))
     assert loaded is not None and len(loaded.drawables)==8
     for ext in ('.ydd','.yft','.ymt','.ytd'):

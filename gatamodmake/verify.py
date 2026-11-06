@@ -20,10 +20,10 @@ def verify(model='rice_buddy',pack='ricebuddy'):
     if manifest.get('thirdparty'):
         # Ready-made ped binaries: check pack structure and that assets load.
         root=VPath(dlc)
-        for filename in ('appdata.xml','setup2.xml','ap_m.xml'):
+        for filename in ('content.xml','setup2.xml','common/data/peds.meta'):
             ET.fromstring((root/filename).read_bytes())
-        assert ET.fromstring((root/'ap_m.xml').read_bytes()).findtext('InitDatas/Item/Name')==model
-        archive=root/'peds.rpf'
+        assert ET.fromstring((root/'common/data/peds.meta').read_bytes()).findtext('InitDatas/Item/Name')==model
+        archive=root/f'x64/models/cdimages/peds/{pack}_streamedpeds.rpf'
         assert archive.read_bytes()[:4]==b'7FPR'
         for ext in ('.ydd','.yft','.ytd'):
             assert try_load_asset(archive/(model+ext)) is not None
@@ -31,22 +31,27 @@ def verify(model='rice_buddy',pack='ricebuddy'):
         print('third-party pack structure: passed')
         return
     root=VPath(dlc)
-    for filename in ('appdata.xml','setup2.xml','ap_m.xml'):
+    for filename in ('content.xml','setup2.xml','common/data/peds.meta'):
         ET.fromstring((root/filename).read_bytes())
-    assert ET.fromstring((root/'ap_m.xml').read_bytes()).findtext('InitDatas/Item/Name')==model
-    content=ET.fromstring((root/'appdata.xml').read_bytes())
+    meta=ET.fromstring((root/'common/data/peds.meta').read_bytes())
+    assert meta.findtext('InitDatas/Item/Name')==model
+    content=ET.fromstring((root/'content.xml').read_bytes())
     files={item.findtext('filename'):item for item in content.findall('dataFiles/Item')}
-    ped_path=f'o_{pack}:/peds.rpf'
-    metadata_path=f'o_{pack}:/ap_m.xml'
+    dev=f'dlc_{pack}'
+    ped_path=f'{dev}:/%PLATFORM%/models/cdimages/peds/{pack}_streamedpeds.rpf'
+    metadata_path=f'{dev}:/common/data/peds.meta'
     assert files[ped_path].find('disabled').get('value')=='true'
     assert files[ped_path].findtext('fileType')=='PEDSTREAM_FILE'
     assert files[metadata_path].find('disabled').get('value')=='true'
+    assert files[metadata_path].findtext('fileType')=='PED_METADATA_FILE'
     setup=ET.fromstring((root/'setup2.xml').read_bytes())
+    assert setup.findtext('deviceName')==f'dlc_{pack.upper()}'
+    assert setup.findtext('datFile')=='content.xml'
     startup=setup.findtext('./contentChangeSetGroups/Item/ContentChangeSets/Item')
     assert startup==f'{pack.upper()}_AUTOGEN'
     enabled={item.text for item in content.findall('./contentChangeSets/Item/filesToEnable/Item')}
     assert enabled=={ped_path,metadata_path}
-    archive=root/'peds.rpf'
+    archive=root/f'x64/models/cdimages/peds/{pack}_streamedpeds.rpf'
     inner_header=archive.read_bytes()[:8]
     assert inner_header[:4]==b'7FPR'
     # RPF7 offset 4 is the TOC entry count, not a format version.
