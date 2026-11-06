@@ -70,6 +70,24 @@ def extract(game, model=MODEL):
     print('Template extracted:',dest)
 
 
+def ped_metadata(model, template_name='ped_item_female.xml'):
+    """Build ap_m.xml from a full retail InitDatas item (70 fields).
+
+    The minimal peds-example.meta entry misses fields this game's parser expects.
+    Templates are extracted from mpheist's common/data/peds.meta.
+    """
+    item = ET.parse(ROOT/'work/template'/template_name).getroot()
+    item.find('Name').text = model
+    root = ET.Element('CPedModelInfo__InitDataList')
+    ET.SubElement(root,'residentTxd')
+    ET.SubElement(root,'residentAnims')
+    ET.SubElement(root,'InitDatas').append(item)
+    ET.indent(root)
+    buf = io.BytesIO()
+    ET.ElementTree(root).write(buf, encoding='utf-8', xml_declaration=True)
+    return buf.getvalue()
+
+
 def make_rpf(files, seed=None, strip_seed=False):
     archive = PackFile.import_rpf(io.BytesIO(seed),'seed.rpf') if seed else PackFile.create()
     if strip_seed:
@@ -120,12 +138,7 @@ def package(model=MODEL, pack=PACK):
  <contentChangeSets><Item><changeSetName>{pack.upper()}_AUTOGEN</changeSetName><mapChangeSetData/><filesToInvalidate/><filesToDisable/><filesToEnable><Item>o_{pack}:/{ped_path}</Item><Item>o_{pack}:/ap_m.xml</Item></filesToEnable><txdToLoad/><txdToUnload/><residentResources/><unregisterResources/></Item></contentChangeSets>
  <patchFiles/>
 </CDataFileMgr__ContentsOfDataFileXml>'''
-    # Retail and reference DLC XMLs carry a UTF-8 BOM; match them.
-    ped_meta = ET.parse(template/'peds.meta')
-    ped_meta.getroot().find('InitDatas/Item/Name').text = model
-    import io as _io
-    meta_buf = _io.BytesIO()
-    ped_meta.write(meta_buf, encoding='utf-8', xml_declaration=True)
+    meta_buf = io.BytesIO(ped_metadata(model))
     files = {'setup2.xml':b'\xef\xbb\xbf'+setup.encode(),'appdata.xml':b'\xef\xbb\xbf'+content.encode(),
              'ap_m.xml':b'\xef\xbb\xbf'+meta_buf.getvalue(),'peds.rpf':ped_archive}
     output = ROOT/f'dist/{pack}/dlc.rpf'
