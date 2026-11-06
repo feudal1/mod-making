@@ -1,4 +1,4 @@
-"""Validate the actual packed binaries, not just export completion."""
+﻿"""Validate the actual packed binaries, not just export completion."""
 import hashlib
 import json
 import sys
@@ -20,7 +20,7 @@ def verify(model='rice_buddy',pack='ricebuddy'):
     if manifest.get('thirdparty'):
         # Ready-made ped binaries: check pack structure and that assets load.
         root=VPath(dlc)
-        for filename in ('appdata.xml','setup2.xml','ap_m.xml'):
+        for filename in ('content.xml','setup2.xml','ap_m.xml'):
             ET.fromstring((root/filename).read_bytes())
         assert ET.fromstring((root/'ap_m.xml').read_bytes()).findtext('InitDatas/Item/Name')==model
         archive=root/'peds.rpf'
@@ -31,13 +31,13 @@ def verify(model='rice_buddy',pack='ricebuddy'):
         print('third-party pack structure: passed')
         return
     root=VPath(dlc)
-    for filename in ('appdata.xml','setup2.xml','ap_m.xml'):
+    for filename in ('content.xml','setup2.xml','ap_m.xml'):
         ET.fromstring((root/filename).read_bytes())
     assert ET.fromstring((root/'ap_m.xml').read_bytes()).findtext('InitDatas/Item/Name')==model
-    content=ET.fromstring((root/'appdata.xml').read_bytes())
+    content=ET.fromstring((root/'content.xml').read_bytes())
     files={item.findtext('filename'):item for item in content.findall('dataFiles/Item')}
-    ped_path=f'o_{pack}:/peds.rpf'
-    metadata_path=f'o_{pack}:/ap_m.xml'
+    ped_path=f'dlc_{pack}:/peds.rpf'
+    metadata_path=f'dlc_{pack}:/ap_m.xml'
     assert files[ped_path].find('disabled').get('value')=='true'
     assert files[ped_path].findtext('fileType')=='PEDSTREAM_FILE'
     assert files[metadata_path].find('disabled').get('value')=='true'
