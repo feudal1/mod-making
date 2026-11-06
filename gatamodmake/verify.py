@@ -15,8 +15,21 @@ from szio.jenkhash import name_to_hash
 
 def verify(model='rice_buddy',pack='ricebuddy'):
     dlc=ROOT/f'dist/{pack}/dlc.rpf'
-    manifest=json.loads((ROOT/'dist/manifest.json').read_text())
+    manifest=json.loads((ROOT/f'dist/{pack}'/'manifest.json').read_text())
     assert hashlib.sha256(dlc.read_bytes()).hexdigest()==manifest['sha256']
+    if manifest.get('thirdparty'):
+        # Ready-made ped binaries: check pack structure and that assets load.
+        root=VPath(dlc)
+        for filename in ('appdata.xml','setup2.xml','ap_m.xml'):
+            ET.fromstring((root/filename).read_bytes())
+        assert ET.fromstring((root/'ap_m.xml').read_bytes()).findtext('InitDatas/Item/Name')==model
+        archive=root/'peds.rpf'
+        assert archive.read_bytes()[:4]==b'7FPR'
+        for ext in ('.ydd','.yft','.ytd'):
+            assert try_load_asset(archive/(model+ext)) is not None
+        assert (archive/(model+'.ymt')).read_bytes()[:4]==b'RSC7'
+        print('third-party pack structure: passed')
+        return
     root=VPath(dlc)
     for filename in ('appdata.xml','setup2.xml','ap_m.xml'):
         ET.fromstring((root/filename).read_bytes())
@@ -24,7 +37,7 @@ def verify(model='rice_buddy',pack='ricebuddy'):
     content=ET.fromstring((root/'appdata.xml').read_bytes())
     files={item.findtext('filename'):item for item in content.findall('dataFiles/Item')}
     ped_path=f'o_{pack}:/peds.rpf'
-    metadata_path='user:/UserMods/ap_m.xml'
+    metadata_path=f'o_{pack}:/ap_m.xml'
     assert files[ped_path].find('disabled').get('value')=='true'
     assert files[ped_path].findtext('fileType')=='PEDSTREAM_FILE'
     assert files[metadata_path].find('disabled').get('value')=='true'
@@ -36,7 +49,8 @@ def verify(model='rice_buddy',pack='ricebuddy'):
     archive=root/'peds.rpf'
     inner_header=archive.read_bytes()[:8]
     assert inner_header[:4]==b'7FPR'
-    assert int.from_bytes(inner_header[4:8],'little')>=12, 'Ped stream RPF header is too old'
+    # RPF7 offset 4 is the TOC entry count, not a format version.
+    assert int.from_bytes(inner_header[4:8],'little')>=2, 'Ped stream RPF is empty'
     data=try_load_asset(archive/(model+'.ydd'))
     skeleton=try_load_asset(archive/(model+'.yft')).drawable.skeleton
     assert len(skeleton.bones)==100

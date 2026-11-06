@@ -70,8 +70,18 @@ def extract(game, model=MODEL):
     print('Template extracted:',dest)
 
 
-def make_rpf(files, seed=None):
+def make_rpf(files, seed=None, strip_seed=False):
     archive = PackFile.import_rpf(io.BytesIO(seed),'seed.rpf') if seed else PackFile.create()
+    if strip_seed:
+        # The reference seed carries its own ped files; drop them so every pack
+        # streams only its own model (duplicate resource names break registration).
+        # Files must go before their parent directories or the TOC map breaks.
+        from pymateria.rpf7 import PackFileEntryDirectory
+        entries=list(archive.entries)
+        removable=[e for e in entries if not (isinstance(e,PackFileEntryDirectory) and e.name=='')]
+        removable.sort(key=lambda e:isinstance(e,PackFileEntryDirectory))
+        for entry in removable:
+            archive.remove_entry(entry)
     for name, data in files.items():
         # importer creates parent directories and detects RSC7 resources.
         entry = PackFileEntry.import_file(archive,name,io.BytesIO(data),Path(name).name)
@@ -89,7 +99,7 @@ def package(model=MODEL, pack=PACK):
     reference = VPath(ROOT/'vendor/addonpeds-reference.dlc.rpf')
     ped_seed = (reference/'peds.rpf').read_bytes()
     ped_archive = make_rpf({p.name:p.read_bytes() for p in stream_dir.iterdir()
-                            if p.suffix in ('.ydd','.yft','.ytd','.ymt') and p.stem==model},ped_seed)
+                            if p.suffix in ('.ydd','.yft','.ytd','.ymt') and p.stem==model},ped_seed,strip_seed=True)
     ped_path='peds.rpf'
     setup = f'''<?xml version="1.0" encoding="UTF-8"?>
 <SSetupData>
@@ -105,14 +115,19 @@ def package(model=MODEL, pack=PACK):
  <disabledFiles/><includedXmlFiles/><includedDataFiles/>
  <dataFiles>
   <Item><filename>o_{pack}:/{ped_path}</filename><fileType>PEDSTREAM_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="true"/></Item>
- <Item><filename>user:/UserMods/ap_m.xml</filename><fileType>PED_METADATA_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="false"/></Item>
+ <Item><filename>o_{pack}:/ap_m.xml</filename><fileType>PED_METADATA_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="false"/></Item>
  </dataFiles>
- <contentChangeSets><Item><changeSetName>{pack.upper()}_AUTOGEN</changeSetName><mapChangeSetData/><filesToInvalidate/><filesToDisable/><filesToEnable><Item>o_{pack}:/{ped_path}</Item><Item>user:/UserMods/ap_m.xml</Item></filesToEnable><txdToLoad/><txdToUnload/><residentResources/><unregisterResources/></Item></contentChangeSets>
+ <contentChangeSets><Item><changeSetName>{pack.upper()}_AUTOGEN</changeSetName><mapChangeSetData/><filesToInvalidate/><filesToDisable/><filesToEnable><Item>o_{pack}:/{ped_path}</Item><Item>o_{pack}:/ap_m.xml</Item></filesToEnable><txdToLoad/><txdToUnload/><residentResources/><unregisterResources/></Item></contentChangeSets>
  <patchFiles/>
 </CDataFileMgr__ContentsOfDataFileXml>'''
     # Retail and reference DLC XMLs carry a UTF-8 BOM; match them.
+    ped_meta = ET.parse(template/'peds.meta')
+    ped_meta.getroot().find('InitDatas/Item/Name').text = model
+    import io as _io
+    meta_buf = _io.BytesIO()
+    ped_meta.write(meta_buf, encoding='utf-8', xml_declaration=True)
     files = {'setup2.xml':b'\xef\xbb\xbf'+setup.encode(),'appdata.xml':b'\xef\xbb\xbf'+content.encode(),
-             'ap_m.xml':b'\xef\xbb\xbf'+(template/'peds.meta').read_bytes(),'peds.rpf':ped_archive}
+             'ap_m.xml':b'\xef\xbb\xbf'+meta_buf.getvalue(),'peds.rpf':ped_archive}
     output = ROOT/f'dist/{pack}/dlc.rpf'
     output.parent.mkdir(parents=True,exist_ok=True)
     dlc_seed = reference.read_bytes()
@@ -125,12 +140,15 @@ def package(model=MODEL, pack=PACK):
         path=packed/(model+ext)
         assert path.read_bytes()==(stream_dir/(model+ext)).read_bytes()
     inner_header=(packed.read_bytes()[:8])
-    inner_version=int.from_bytes(inner_header[4:8],'little')
-    assert inner_version>=12, f'Ped stream RPF version is unsupported: {inner_version}'
+    # RPF7 offset 4 is the TOC entry count, not a format version.
+    inner_count=int.from_bytes(inner_header[4:8],'little')
+    assert inner_count>=2, f'Ped stream RPF is empty: {inner_count}'
     manifest={'model':model,'pack':pack,'sha256':hashlib.sha256(output.read_bytes()).hexdigest(),
               'bytes':output.stat().st_size,'archive_roundtrip':'passed',
-              'ped_stream_rpf_version':inner_version,
+              'ped_stream_rpf_entries':inner_count,
               'game_validation':'not_run'}
+    (ROOT/f'dist/{pack}').mkdir(parents=True,exist_ok=True)
+    (ROOT/f'dist/{pack}'/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     (ROOT/'dist/manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     print(json.dumps(manifest,indent=2))
 

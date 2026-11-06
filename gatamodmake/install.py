@@ -14,42 +14,21 @@ ROOT=Path(__file__).resolve().parent
 sys.path.append(str(ROOT/'vendor/python'))
 from szio import VPath
 from verify import verify
-from paths import documents_directory
-
-
-def merge_ped_metadata(existing, addon):
-    addon_root=ET.fromstring(addon)
-    incoming=addon_root.find('InitDatas/Item')
-    if incoming is None or not incoming.findtext('Name'):
-        raise ValueError('Generated ped metadata has no named InitDatas item')
-    if existing.is_file():
-        root=ET.fromstring(existing.read_bytes())
-        if root.tag!=addon_root.tag:
-            raise ValueError(f'Unexpected metadata root: {root.tag}')
-    else:
-        root=ET.Element(addon_root.tag)
-        for tag in ('residentTxd','residentAnims'):
-            ET.SubElement(root,tag)
-        ET.SubElement(root,'InitDatas')
-    items=root.find('InitDatas')
-    if items is None:
-        items=ET.SubElement(root,'InitDatas')
-    name=incoming.findtext('Name')
-    for item in list(items):
-        if item.findtext('Name')==name:
-            items.remove(item)
-    items.append(incoming)
-    ET.indent(root)
-    # Retail metadata files carry a UTF-8 BOM; keep it so the game parser sees the same shape.
-    return b'\xef\xbb\xbf'+ET.tostring(root,encoding='utf-8',xml_declaration=True)
 
 
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--game',type=Path,default=Path(r'G:\SteamLibrary\steamapps\common\Grand Theft Auto V'))
     parser.add_argument('--asi',required=True,type=Path,help='Freshly built GameBuddyStory.asi with Model INI support')
+    parser.add_argument('--pack',default=None,help='DLC pack to install; default = latest build')
     args=parser.parse_args()
-    manifest=json.loads((ROOT/'dist/manifest.json').read_text(encoding='utf-8'))
+    # dist/manifest.json tracks the latest build; --pack selects a specific one.
+    manifest_path=ROOT/'dist/manifest.json'
+    if args.pack:
+        candidate=ROOT/f'dist/{args.pack}'/'manifest.json'
+        if candidate.is_file():
+            manifest_path=candidate
+    manifest=json.loads(manifest_path.read_text(encoding='utf-8'))
     model,pack=manifest['model'],manifest['pack']
     game=args.game.resolve()
     if not (game/'GTA5.exe').is_file() or not (game/'ScriptHookV.dll').is_file() or not args.asi.is_file():
@@ -92,25 +71,17 @@ def main():
             rage_config.add_section(section)
         rage_config.set(section,key,'true')
     rage_buffer=io.StringIO();rage_config.write(rage_buffer)
-    metadata_root=documents_directory()/'Rockstar Games/GTA V'
-    metadata_path=metadata_root/'UserMods/ap_m.xml'
-    metadata=merge_ped_metadata(metadata_path,(VPath(ROOT/f'dist/{pack}/dlc.rpf')/'ap_m.xml').read_bytes())
     files={game/'RageOpenV.asi':(ROOT/'vendor/RageOpenV/RageOpenV.asi').read_bytes(),
            game/f'newmods/dlcpacks/{pack}/dlc.rpf':(ROOT/f'dist/{pack}/dlc.rpf').read_bytes(),
            dlclist:xml,game/'GameBuddyStory.asi':args.asi.read_bytes(),
            ini:buffer.getvalue().encode('utf-8'),
-           rage_ini:rage_buffer.getvalue().encode('utf-8'),
-           metadata_path:metadata}
+           rage_ini:rage_buffer.getvalue().encode('utf-8')}
     backup=Path(r'E:\my_data\gta5-mod-backups')/(pack+'-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
     backup.mkdir(parents=True,exist_ok=False)
     manifest=[]
     for dest,data in files.items():
-        try:
-            relative=dest.relative_to(game)
-            root_name='game'
-        except ValueError:
-            relative=dest.relative_to(metadata_root)
-            root_name='documents'
+        relative=dest.relative_to(game)
+        root_name='game'
         old=backup/root_name/relative
         exists=dest.is_file()
         if exists:
