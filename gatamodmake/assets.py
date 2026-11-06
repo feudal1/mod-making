@@ -103,7 +103,7 @@ def package(model=MODEL, pack=PACK):
     ped_path='peds.rpf'
     setup = f'''<?xml version="1.0" encoding="UTF-8"?>
 <SSetupData>
- <deviceName>dlc_{pack}</deviceName><datFile>content.xml</datFile>
+ <deviceName>o_{pack}</deviceName><datFile>appdata.xml</datFile>
  <timeStamp>11/05/2026 00:00:00</timeStamp><nameHash>{pack}</nameHash>
  <contentChangeSetGroups><Item><NameHash>GROUP_STARTUP</NameHash><ContentChangeSets><Item>{pack.upper()}_AUTOGEN</Item></ContentChangeSets></Item></contentChangeSetGroups>
  <startupScript /><scriptCallstackSize value="0" />
@@ -114,10 +114,10 @@ def package(model=MODEL, pack=PACK):
 <CDataFileMgr__ContentsOfDataFileXml>
  <disabledFiles/><includedXmlFiles/><includedDataFiles/>
  <dataFiles>
-  <Item><filename>dlc_{pack}:/{ped_path}</filename><fileType>PEDSTREAM_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="true"/></Item>
- <Item><filename>dlc_{pack}:/ap_m.xml</filename><fileType>PED_METADATA_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="false"/></Item>
+  <Item><filename>o_{pack}:/{ped_path}</filename><fileType>PEDSTREAM_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="true"/></Item>
+ <Item><filename>o_{pack}:/ap_m.xml</filename><fileType>PED_METADATA_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="false"/></Item>
  </dataFiles>
- <contentChangeSets><Item><changeSetName>{pack.upper()}_AUTOGEN</changeSetName><mapChangeSetData/><filesToInvalidate/><filesToDisable/><filesToEnable><Item>dlc_{pack}:/{ped_path}</Item><Item>dlc_{pack}:/ap_m.xml</Item></filesToEnable><txdToLoad/><txdToUnload/><residentResources/><unregisterResources/></Item></contentChangeSets>
+ <contentChangeSets><Item><changeSetName>{pack.upper()}_AUTOGEN</changeSetName><mapChangeSetData/><filesToInvalidate/><filesToDisable/><filesToEnable><Item>o_{pack}:/{ped_path}</Item><Item>o_{pack}:/ap_m.xml</Item></filesToEnable><txdToLoad/><txdToUnload/><residentResources/><unregisterResources/></Item></contentChangeSets>
  <patchFiles/>
 </CDataFileMgr__ContentsOfDataFileXml>'''
     # Retail and reference DLC XMLs carry a UTF-8 BOM; match them.
@@ -126,7 +126,7 @@ def package(model=MODEL, pack=PACK):
     import io as _io
     meta_buf = _io.BytesIO()
     ped_meta.write(meta_buf, encoding='utf-8', xml_declaration=True)
-    files = {'setup2.xml':b'\xef\xbb\xbf'+setup.encode(),'content.xml':b'\xef\xbb\xbf'+content.encode(),
+    files = {'setup2.xml':b'\xef\xbb\xbf'+setup.encode(),'appdata.xml':b'\xef\xbb\xbf'+content.encode(),
              'ap_m.xml':b'\xef\xbb\xbf'+meta_buf.getvalue(),'peds.rpf':ped_archive}
     output = ROOT/f'dist/{pack}/dlc.rpf'
     output.parent.mkdir(parents=True,exist_ok=True)
