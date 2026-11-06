@@ -16,6 +16,40 @@ from szio import VPath
 from verify import verify
 
 
+def _rpf_files(data):
+    """Read an RPF from disk as dlc.rpf; return {path: sha256} or None if it fails to decrypt."""
+    import tempfile
+    from pymateria.rpf7 import PackFile
+    with tempfile.TemporaryDirectory() as td:
+        path=Path(td)/'dlc.rpf'
+        path.write_bytes(data)
+        try:
+            archive=PackFile.import_rpf(str(path))
+            return {str(e.path):hashlib.sha256(bytes(e.export().raw)).hexdigest()
+                    for e in archive.entries if e.type.name!='DIRECTORY'}
+        except Exception:
+            return None
+
+
+def align_ng_key(encrypted,plain_path):
+    """Pad a gtautil-encrypted dlc.rpf so its NG key matches the final file size.
+
+    The NG header key is chosen from (hash(filename) + file size) % 101. gtautil
+    picks the key before the archive reaches its final size, so for larger packs
+    the game reads the 16-byte header, fails to decrypt the TOC and silently
+    drops the pack (RageOpenV.log: ReadBulk 16 then Close, no inner OpenArchive).
+    Appending 512-byte zero blocks restores the size the key was chosen for.
+    """
+    expected=_rpf_files(plain_path.read_bytes())
+    if expected is None:
+        raise SystemExit(f'Cannot read unencrypted build {plain_path}')
+    for blocks in range(101):
+        candidate=encrypted+b'\0'*(512*blocks)
+        if _rpf_files(candidate)==expected:
+            return candidate
+    raise SystemExit('Encrypted dlc.rpf does not decrypt at any 512-aligned size')
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--game',type=Path,default=Path(r'G:\SteamLibrary\steamapps\common\Grand Theft Auto V'))
@@ -84,7 +118,7 @@ def main():
                                 input=str(game)+'\n',capture_output=True,text=True,errors='replace',timeout=600)
             if proc.returncode!=0 or not tmp.is_file():
                 raise SystemExit(f'gtautil fixarchive failed: {proc.stderr.strip()}')
-            dlc_bytes=tmp.read_bytes()
+            dlc_bytes=align_ng_key(tmp.read_bytes(),ROOT/f'dist/{pack}/dlc.rpf')
     files={game/'RageOpenV.asi':(ROOT/'vendor/RageOpenV/RageOpenV.asi').read_bytes(),
            game/f'newmods/dlcpacks/{pack}/dlc.rpf':dlc_bytes,
            dlclist:xml,game/'GameBuddyStory.asi':args.asi.read_bytes(),
