@@ -11,6 +11,7 @@ import bpy
 from mathutils import Vector
 
 ROOT = Path(__file__).resolve().parent
+MODEL = 'rice_buddy'
 sys.path.insert(0, str(ROOT / 'vendor'))
 sys.path.append(str(ROOT / 'vendor/python'))
 addon_utils.enable('mmd_tools', default_set=True)
@@ -39,6 +40,18 @@ def bone_map(arm):
             for index in range(3):
                 digit = index if num == 0 else index + 1
                 basic[side + finger + '０１２３'[digit]] = f'SKEL_{prefix}_Finger{num}{index}'
+    # English rig (e.g. 1085_ダイイチルビー): Hip/Waist/Spine/Chest, Shoulder/Arm/Elbow/Wrist,
+    # Thigh/Knee/Ankle/Toe, fingers as Thumb/Index/Middle/Ring/Pinky_0N_side.
+    basic.update({'Hip': 'SKEL_Pelvis', 'Waist': 'SKEL_Spine0', 'Spine': 'SKEL_Spine2',
+                  'Chest': 'SKEL_Spine3', 'Neck': 'SKEL_Neck_1', 'Head': 'SKEL_Head'})
+    for side, prefix in [('L', 'L'), ('R', 'R')]:
+        for name, gta in [('Shoulder', 'Clavicle'), ('Arm', 'UpperArm'), ('Elbow', 'Forearm'),
+                          ('Wrist', 'Hand'), ('Thigh', 'Thigh'), ('Knee', 'Calf'),
+                          ('Ankle', 'Foot'), ('Toe', 'Toe0')]:
+            basic[f'{name}_{side}'] = f'SKEL_{prefix}_{gta}'
+        for finger, num in [('Thumb', 0), ('Index', 1), ('Middle', 2), ('Ring', 3), ('Pinky', 4)]:
+            for index in range(1, 4):
+                basic[f'{finger}_0{index}_{side}'] = f'SKEL_{prefix}_Finger{num}{index - 1}'
     direct = {b.name: basic[b.mmd_bone.name_j] for b in arm.pose.bones if b.mmd_bone.name_j in basic}
     resolved = {}
     for bone in arm.data.bones:
@@ -77,7 +90,7 @@ def convert_materials(mesh):
             raise FileNotFoundError(image.filepath)
         # Cutout preserves the hair cards and eyebrow silhouettes without GTA alpha sorting.
         mat = create_shader('ped_default_cutout.sps')
-        mat.name = 'rice_' + old.name
+        mat.name = MODEL + '_' + old.name
         diffuse = mat.node_tree.nodes.get('DiffuseSampler')
         assert diffuse is not None
         diffuse.image = dds_image(image)
@@ -87,7 +100,7 @@ def convert_materials(mesh):
                                ('TextureSamplerDiffPal', (1,1,1,1))]:
             node = mat.node_tree.nodes.get(sampler)
             if node:
-                image_name = 'rice_' + sampler
+                image_name = MODEL + '_' + sampler
                 flat = bpy.data.images.get(image_name) or bpy.data.images.new(image_name,4,4,alpha=True)
                 flat.colorspace_settings.name = 'Non-Color'
                 flat.generated_color = color
@@ -201,7 +214,7 @@ def retarget(mesh, source, target):
     from szio.gta5.native.adapters.drawable import _save_skeleton_native
     fragment = pmg8.Fragment.import_rsc(ROOT/'work/template/a_f_y_hipster_02.yft').result
     _save_skeleton_native(skeleton, fragment.drawable)
-    pmg8.Fragment.export_rsc(fragment, ROOT/'dist/stream/rice_buddy.yft')
+    pmg8.Fragment.export_rsc(fragment, ROOT/'dist/stream'/(MODEL+'.yft'))
     return {'vertices': len(vertices), 'source_bones': len(source.data.bones),
             'target_bones': len(target.data.bones), 'mapped_joints': len(direct),
             'max_influences': max(map(len, weights)), 'mesh_rest_max_error_m': error,
@@ -210,7 +223,7 @@ def retarget(mesh, source, target):
 
 
 
-def render_preview(mesh):
+def render_preview(mesh, model):
     from mathutils import Vector
     scene = bpy.context.scene
     bpy.context.view_layer.update()
@@ -239,7 +252,7 @@ def render_preview(mesh):
     scene.render.resolution_x, scene.render.resolution_y = 720, 900
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = 'PNG'
-    scene.render.filepath = str(ROOT/'work/rice_preview.png')
+    scene.render.filepath = str(ROOT/'work'/(model+'_preview.png'))
     bpy.ops.render.render(write_still=True)
     return {'min': list(lo), 'max': list(hi)}
 
@@ -247,6 +260,8 @@ def render_preview(mesh):
 def main():
     args = sys.argv[sys.argv.index('--')+1:]
     source = Path(args[0]).resolve()
+    global MODEL
+    MODEL = args[1] if len(args) > 1 else 'rice_buddy'
     template = ROOT/'work/template'
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.object.delete(use_global=False)
@@ -275,7 +290,7 @@ def main():
             bpy.data.objects.remove(obj, do_unlink=True)
         model = mesh.copy()
         model.data = mesh.data.copy()
-        model.name = 'rice_model'
+        model.name = MODEL + '_model'
         bpy.context.collection.objects.link(model)
         model.parent = drawable
         model.matrix_parent_inverse.identity()
@@ -296,23 +311,23 @@ def main():
             model.hide_render = True
     for obj in source_objects:
         bpy.data.objects.remove(obj, do_unlink=True)
-    target.name = 'rice_buddy'
+    target.name = MODEL
     for obj in bpy.data.objects:
         if obj.type=='ARMATURE':
             obj.show_in_front = True
     out = ROOT/'dist/stream'
     out.mkdir(parents=True, exist_ok=True)
     target_format = AssetTarget(AssetFormat.NATIVE, AssetVersion.GEN8)
-    with export_context_scope(ExportContext('rice_buddy', ExportSettings((target_format,), exclude_skeleton=True))):
+    with export_context_scope(ExportContext(MODEL, ExportSettings((target_format,), exclude_skeleton=True))):
         bundle = export_ydd(target)
         assert bundle and bundle.main_asset.drawables
         bundle.save(out, (target_format,))
-    exported = try_load_asset(out/'rice_buddy.ydd')
+    exported = try_load_asset(out/(MODEL+'.ydd'))
     assert exported is not None and len(exported.drawables) == len(drawables)
     report['drawables'] = len(exported.drawables)
-    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'work/rice_buddy.blend'))
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'work'/(MODEL+'.blend')))
     visible = next(o for o in upper[0].children if o.type=='MESH')
-    report['bounds'] = render_preview(visible)
+    report['bounds'] = render_preview(visible, MODEL)
     (ROOT/'work/build_report.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
     print('BUILD_OK',json.dumps(report))
 

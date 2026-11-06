@@ -20,7 +20,7 @@ MODEL = 'rice_buddy'
 PACK = 'ricebuddy'
 
 
-def extract(game):
+def extract(game, model=MODEL):
     game = VPath(game)
     folder = game/'x64v.rpf/models/cdimages/componentpeds_a_f_y.rpf'
     dest = ROOT/'work/template'
@@ -37,7 +37,7 @@ def extract(game):
         if ped is None:
             continue
         ped = copy.deepcopy(ped)
-        ped.find('Name').text = MODEL
+        ped.find('Name').text = model
         model_root = ET.Element('CPedModelInfo__InitDataList')
         ET.SubElement(model_root,'residentTxd')
         ET.SubElement(model_root,'residentAnims')
@@ -51,7 +51,7 @@ def extract(game):
         model_root = ET.parse(ROOT/'vendor/peds-example.meta').getroot()
         ped = model_root.find('InitDatas/Item')
         assert ped is not None
-        values = {'Name':MODEL,'ClipDictionaryName':'move_f@generic',
+        values = {'Name':model,'ClipDictionaryName':'move_f@generic',
                   'ExpressionSetName':'expr_set_ambient_female','Pedtype':'CIVFEMALE',
                   'MovementClipSet':'move_f@multiplayer',
                   'DefaultGestureClipSet':'ANIM_GROUP_GESTURE_F_GENERIC',
@@ -81,20 +81,21 @@ def make_rpf(files, seed=None):
     return stream.getvalue()
 
 
-def package():
+def package(model=MODEL, pack=PACK):
     template = ROOT/'work/template'
     stream_dir = ROOT/'dist/stream'
     for ext in ('.ymt','.ytd'):
-        shutil.copy2(template/(TEMPLATE+ext),stream_dir/(MODEL+ext))
+        shutil.copy2(template/(TEMPLATE+ext),stream_dir/(model+ext))
     reference = VPath(ROOT/'vendor/addonpeds-reference.dlc.rpf')
     ped_seed = (reference/'peds.rpf').read_bytes()
-    ped_archive = make_rpf({p.name:p.read_bytes() for p in stream_dir.iterdir() if p.suffix in ('.ydd','.yft','.ytd','.ymt')},ped_seed)
+    ped_archive = make_rpf({p.name:p.read_bytes() for p in stream_dir.iterdir()
+                            if p.suffix in ('.ydd','.yft','.ytd','.ymt') and p.stem==model},ped_seed)
     ped_path='peds.rpf'
     setup = f'''<?xml version="1.0" encoding="UTF-8"?>
 <SSetupData>
- <deviceName>o_{PACK}</deviceName><datFile>appdata.xml</datFile>
- <timeStamp>11/05/2026 00:00:00</timeStamp><nameHash>{PACK}</nameHash>
- <contentChangeSetGroups><Item><NameHash>GROUP_STARTUP</NameHash><ContentChangeSets><Item>{PACK.upper()}_AUTOGEN</Item></ContentChangeSets></Item></contentChangeSetGroups>
+ <deviceName>o_{pack}</deviceName><datFile>appdata.xml</datFile>
+ <timeStamp>11/05/2026 00:00:00</timeStamp><nameHash>{pack}</nameHash>
+ <contentChangeSetGroups><Item><NameHash>GROUP_STARTUP</NameHash><ContentChangeSets><Item>{pack.upper()}_AUTOGEN</Item></ContentChangeSets></Item></contentChangeSetGroups>
  <startupScript /><scriptCallstackSize value="0" />
  <type>EXTRACONTENT_COMPAT_PACK</type><order value="1"/><minorOrder value="0"/>
  <isLevelPack value="false" /><dependencyPackHash /><requiredVersion /><subPackCount value="0"/>
@@ -103,30 +104,30 @@ def package():
 <CDataFileMgr__ContentsOfDataFileXml>
  <disabledFiles/><includedXmlFiles/><includedDataFiles/>
  <dataFiles>
-  <Item><filename>o_{PACK}:/{ped_path}</filename><fileType>PEDSTREAM_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="true"/></Item>
+  <Item><filename>o_{pack}:/{ped_path}</filename><fileType>PEDSTREAM_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="true"/></Item>
  <Item><filename>user:/UserMods/ap_m.xml</filename><fileType>PED_METADATA_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="false"/></Item>
  </dataFiles>
- <contentChangeSets><Item><changeSetName>{PACK.upper()}_AUTOGEN</changeSetName><mapChangeSetData/><filesToInvalidate/><filesToDisable/><filesToEnable><Item>o_{PACK}:/{ped_path}</Item><Item>user:/UserMods/ap_m.xml</Item></filesToEnable><txdToLoad/><txdToUnload/><residentResources/><unregisterResources/></Item></contentChangeSets>
+ <contentChangeSets><Item><changeSetName>{pack.upper()}_AUTOGEN</changeSetName><mapChangeSetData/><filesToInvalidate/><filesToDisable/><filesToEnable><Item>o_{pack}:/{ped_path}</Item><Item>user:/UserMods/ap_m.xml</Item></filesToEnable><txdToLoad/><txdToUnload/><residentResources/><unregisterResources/></Item></contentChangeSets>
  <patchFiles/>
 </CDataFileMgr__ContentsOfDataFileXml>'''
     # Retail and reference DLC XMLs carry a UTF-8 BOM; match them.
     files = {'setup2.xml':b'\xef\xbb\xbf'+setup.encode(),'appdata.xml':b'\xef\xbb\xbf'+content.encode(),
              'ap_m.xml':b'\xef\xbb\xbf'+(template/'peds.meta').read_bytes(),'peds.rpf':ped_archive}
-    output = ROOT/f'dist/{PACK}/dlc.rpf'
+    output = ROOT/f'dist/{pack}/dlc.rpf'
     output.parent.mkdir(parents=True,exist_ok=True)
     dlc_seed = reference.read_bytes()
     output.write_bytes(make_rpf(files,dlc_seed))
     # Read back through an independent virtual-path traversal of nested RPFs.
     packed = VPath(output)/'peds.rpf'
-    loaded = try_load_asset(packed/(MODEL+'.ydd'))
+    loaded = try_load_asset(packed/(model+'.ydd'))
     assert loaded is not None and len(loaded.drawables)==8
     for ext in ('.ydd','.yft','.ymt','.ytd'):
-        path=packed/(MODEL+ext)
-        assert path.read_bytes()==(stream_dir/(MODEL+ext)).read_bytes()
+        path=packed/(model+ext)
+        assert path.read_bytes()==(stream_dir/(model+ext)).read_bytes()
     inner_header=(packed.read_bytes()[:8])
     inner_version=int.from_bytes(inner_header[4:8],'little')
     assert inner_version>=12, f'Ped stream RPF version is unsupported: {inner_version}'
-    manifest={'model':MODEL,'sha256':hashlib.sha256(output.read_bytes()).hexdigest(),
+    manifest={'model':model,'pack':pack,'sha256':hashlib.sha256(output.read_bytes()).hexdigest(),
               'bytes':output.stat().st_size,'archive_roundtrip':'passed',
               'ped_stream_rpf_version':inner_version,
               'game_validation':'not_run'}
@@ -138,5 +139,10 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('action',choices=['extract','package'])
     parser.add_argument('--game',default=r'G:\SteamLibrary\steamapps\common\Grand Theft Auto V')
+    parser.add_argument('--model',default=MODEL)
+    parser.add_argument('--pack',default=PACK)
     args=parser.parse_args()
-    extract(args.game) if args.action=='extract' else package()
+    if args.action=='extract':
+        extract(args.game,args.model)
+    else:
+        package(args.model,args.pack)

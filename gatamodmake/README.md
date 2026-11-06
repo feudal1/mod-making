@@ -11,6 +11,12 @@ python gatamodmake/setup.py --blender 'D:\blender\blender-4.5.9-x64\blender-4.5.
 python gatamodmake/build.py --source 'E:\edge下载\Rice 4.5_by_bili_6888704929_b484ea9a182429b630fabd6244d75cf3\Rice 4.5\1030_Rice Shower MMD avaliable FINAL.pmx'
 ```
 
+`--model` / `--pack` 指定 ped 模型名与 DLC 包名（默认 `rice_buddy`/`ricebuddy`）。第二个人物：1085_ダイイチルビー（英文骨架 rig）→ `mike`：
+
+```powershell
+python gatamodmake/build.py --model mike --pack mike --source 'E:\edge下载\1085.2_by_Funtime_ff8dfbecd84d600840955907dff23313\1085.2\1085_ダイイチルビー.pmx'
+```
+
 可通过 `--game` 指定含 GTA5.exe 的 Legacy 目录。第一次 setup 下载固定版本并校验 SHA-256；不提交下载工具、模型、游戏资源、blend、日志或生成物。
 
 产物：`dist/ricebuddy/dlc.rpf`；中间文件与预览：`work/rice_buddy.blend`、`work/rice_preview.png`。`work/verification.json` 记录实际打包二进制的权重、索引、UV、贴图、组件和骨架检查。
@@ -19,7 +25,7 @@ DLC 按 Legacy AddonPeds 实际格式打包：`setup2.xml` 指向 `appdata.xml`�
 
 ## 转换策略与限制
 
-- MMD Tools 导入比例 0.08，保留原始文件。筛除 MMD 边缘/顶点顺序辅助组，只使用变形骨骼权重；辅助骨按最近映射祖先归并，最多四权重并归一化。
+- MMD Tools 导入比例 0.08，保留原始文件。筛除 MMD 边缘/顶点顺序辅助组，只使用变形骨骼权重；辅助骨按最近映射祖先归并，最多四权重并归一化。骨名映射同时支持日文标准骨架（下半身/上半身/…）和英文 rig（Hip/Waist/Spine/Chest、Shoulder/Arm/Elbow/Wrist、Thigh/Knee/Ankle/Toe、Thumb/Index/Middle/Ring/Pinky_0N_侧）。
 - 保留 PMX 原网格比例和静止姿态，导入后的顶点只整体平移到 GTA 骨盆原点，不按身体部位缩放、旋转或混合变形。以本机 `a_f_y_hipster_02` 的骨骼标签、层级和动画轴为基准，把 GTA rest 关节移到米浴对应关节；中间脊椎插值，辅助骨随父骨平移，骨长随源骨调整。
 - 清除 PMX shape keys，避免求值时恢复原始顶点。裙摆、头发、尾巴先刚性跟随映射祖先，未迁移 MMD 物理/表情。
 - 使用 ped_default_cutout.sps，生成中性法线/高光贴图；texconv 输出带 mipmap 的 BC3 DDS 并嵌入 YDD。

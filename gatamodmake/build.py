@@ -20,6 +20,8 @@ def run(command,log):
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--source',required=True,type=Path,help='PMX source file (textures remain next to it)')
+    parser.add_argument('--model',default='rice_buddy',help='Ped model name, e.g. mike')
+    parser.add_argument('--pack',default='ricebuddy',help='DLC pack/device name, e.g. mike')
     parser.add_argument('--blender',type=Path,default=DEFAULT_BLENDER)
     parser.add_argument('--game',type=Path,default=Path(r'G:\SteamLibrary\steamapps\common\Grand Theft Auto V'))
     args=parser.parse_args()
@@ -30,13 +32,13 @@ def main():
         raise SystemExit('Run setup.py first')
     work=ROOT/'work'
     work.mkdir(exist_ok=True)
-    run([python,ROOT/'assets.py','extract','--game',args.game],work/'extract.log')
+    run([python,ROOT/'assets.py','extract','--game',args.game,'--model',args.model],work/'extract.log')
     run([args.blender,'-b','--factory-startup','--python-exit-code','1','--python',
-         ROOT/'blender_build.py','--',args.source.resolve()],work/'build.log')
-    run([python,ROOT/'assets.py','package'],work/'package.log')
-    run([python,ROOT/'verify.py'],work/'verify.log')
-    print('Built:',ROOT/'dist/ricebuddy/dlc.rpf')
-    print('Preview:',work/'rice_preview.png')
+         ROOT/'blender_build.py','--',args.source.resolve(),args.model],work/'build.log')
+    run([python,ROOT/'assets.py','package','--model',args.model,'--pack',args.pack],work/'package.log')
+    run([python,ROOT/'verify.py','--model',args.model,'--pack',args.pack],work/'verify.log')
+    print('Built:',ROOT/f'dist/{args.pack}/dlc.rpf')
+    print('Preview:',work/(args.model+'_preview.png'))
 
 
 if __name__=='__main__':

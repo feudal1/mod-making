@@ -49,6 +49,8 @@ def main():
     parser.add_argument('--game',type=Path,default=Path(r'G:\SteamLibrary\steamapps\common\Grand Theft Auto V'))
     parser.add_argument('--asi',required=True,type=Path,help='Freshly built GameBuddyStory.asi with Model INI support')
     args=parser.parse_args()
+    manifest=json.loads((ROOT/'dist/manifest.json').read_text(encoding='utf-8'))
+    model,pack=manifest['model'],manifest['pack']
     game=args.game.resolve()
     if not (game/'GTA5.exe').is_file() or not (game/'ScriptHookV.dll').is_file() or not args.asi.is_file():
         raise SystemExit('Missing game, ScriptHookV or built companion ASI')
@@ -57,7 +59,7 @@ def main():
         raise SystemExit('Exit GTA5 first; no installed files changed')
     if any((game/n).exists() for n in ('OpenIV.asi','OpenRPF.asi','ClosedIV.asi')):
         raise SystemExit('Existing RPF loader found; reconcile loaders before installing RageOpenV')
-    verify()
+    verify(model,pack)
     dlclist=game/'newmods/common/data/dlclist.xml'
     if dlclist.is_file():
         tree=ET.parse(dlclist)
@@ -67,8 +69,8 @@ def main():
         tree=ET.ElementTree(ET.fromstring(source.read_bytes()))
     paths=tree.getroot().find('Paths')
     assert paths is not None
-    if not any((p.text or '').lower().strip().rstrip('/')=='dlcpacks:/ricebuddy' for p in paths):
-        ET.SubElement(paths,'Item').text='dlcpacks:/ricebuddy/'
+    if not any((p.text or '').lower().strip().rstrip('/')==f'dlcpacks:/{pack}' for p in paths):
+        ET.SubElement(paths,'Item').text=f'dlcpacks:/{pack}/'
     ET.indent(tree)
     xml=ET.tostring(tree.getroot(),encoding='utf-8',xml_declaration=True)
     # Preserve user INI settings while selecting the new companion.
@@ -78,7 +80,7 @@ def main():
         config.read(ini,encoding='utf-8-sig')
     if not config.has_section('Companion'):
         config.add_section('Companion')
-    config.set('Companion','Model','rice_buddy')
+    config.set('Companion','Model',model)
     import io
     buffer=io.StringIO();config.write(buffer)
     rage_ini=game/'RageOpenV.ini'
@@ -92,14 +94,14 @@ def main():
     rage_buffer=io.StringIO();rage_config.write(rage_buffer)
     metadata_root=documents_directory()/'Rockstar Games/GTA V'
     metadata_path=metadata_root/'UserMods/ap_m.xml'
-    metadata=merge_ped_metadata(metadata_path,(VPath(ROOT/'dist/ricebuddy/dlc.rpf')/'ap_m.xml').read_bytes())
+    metadata=merge_ped_metadata(metadata_path,(VPath(ROOT/f'dist/{pack}/dlc.rpf')/'ap_m.xml').read_bytes())
     files={game/'RageOpenV.asi':(ROOT/'vendor/RageOpenV/RageOpenV.asi').read_bytes(),
-           game/'newmods/dlcpacks/ricebuddy/dlc.rpf':(ROOT/'dist/ricebuddy/dlc.rpf').read_bytes(),
+           game/f'newmods/dlcpacks/{pack}/dlc.rpf':(ROOT/f'dist/{pack}/dlc.rpf').read_bytes(),
            dlclist:xml,game/'GameBuddyStory.asi':args.asi.read_bytes(),
            ini:buffer.getvalue().encode('utf-8'),
            rage_ini:rage_buffer.getvalue().encode('utf-8'),
            metadata_path:metadata}
-    backup=Path(r'E:\my_data\gta5-mod-backups')/('ricebuddy-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
+    backup=Path(r'E:\my_data\gta5-mod-backups')/(pack+'-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
     backup.mkdir(parents=True,exist_ok=False)
     manifest=[]
     for dest,data in files.items():
