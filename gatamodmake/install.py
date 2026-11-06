@@ -14,6 +14,34 @@ ROOT=Path(__file__).resolve().parent
 sys.path.append(str(ROOT/'vendor/python'))
 from szio import VPath
 from verify import verify
+from paths import documents_directory
+
+
+def merge_ped_metadata(existing, addon):
+    addon_root=ET.fromstring(addon)
+    incoming=addon_root.find('InitDatas/Item')
+    if incoming is None or not incoming.findtext('Name'):
+        raise ValueError('Generated ped metadata has no named InitDatas item')
+    if existing.is_file():
+        root=ET.fromstring(existing.read_bytes())
+        if root.tag!=addon_root.tag:
+            raise ValueError(f'Unexpected metadata root: {root.tag}')
+    else:
+        root=ET.Element(addon_root.tag)
+        for tag in ('residentTxd','residentAnims'):
+            ET.SubElement(root,tag)
+        ET.SubElement(root,'InitDatas')
+    items=root.find('InitDatas')
+    if items is None:
+        items=ET.SubElement(root,'InitDatas')
+    name=incoming.findtext('Name')
+    for item in list(items):
+        if item.findtext('Name')==name:
+            items.remove(item)
+    items.append(incoming)
+    ET.indent(root)
+    # Retail metadata files carry a UTF-8 BOM; keep it so the game parser sees the same shape.
+    return b'\xef\xbb\xbf'+ET.tostring(root,encoding='utf-8',xml_declaration=True)
 
 
 def main():
@@ -62,22 +90,32 @@ def main():
             rage_config.add_section(section)
         rage_config.set(section,key,'true')
     rage_buffer=io.StringIO();rage_config.write(rage_buffer)
+    metadata_root=documents_directory()/'Rockstar Games/GTA V'
+    metadata_path=metadata_root/'UserMods/ap_m.xml'
+    metadata=merge_ped_metadata(metadata_path,(VPath(ROOT/'dist/ricebuddy/dlc.rpf')/'ap_m.xml').read_bytes())
     files={game/'RageOpenV.asi':(ROOT/'vendor/RageOpenV/RageOpenV.asi').read_bytes(),
            game/'newmods/dlcpacks/ricebuddy/dlc.rpf':(ROOT/'dist/ricebuddy/dlc.rpf').read_bytes(),
            dlclist:xml,game/'GameBuddyStory.asi':args.asi.read_bytes(),
            ini:buffer.getvalue().encode('utf-8'),
-           rage_ini:rage_buffer.getvalue().encode('utf-8')}
+           rage_ini:rage_buffer.getvalue().encode('utf-8'),
+           metadata_path:metadata}
     backup=Path(r'E:\my_data\gta5-mod-backups')/('ricebuddy-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
     backup.mkdir(parents=True,exist_ok=False)
     manifest=[]
     for dest,data in files.items():
-        relative=dest.relative_to(game)
-        old=backup/relative
+        try:
+            relative=dest.relative_to(game)
+            root_name='game'
+        except ValueError:
+            relative=dest.relative_to(metadata_root)
+            root_name='documents'
+        old=backup/root_name/relative
         exists=dest.is_file()
         if exists:
             old.parent.mkdir(parents=True,exist_ok=True)
             shutil.copy2(dest,old)
-        manifest.append({'path':str(relative),'existed':exists,'sha256':hashlib.sha256(data).hexdigest()})
+        manifest.append({'root':root_name,'path':str(relative),'existed':exists,
+                         'sha256':hashlib.sha256(data).hexdigest()})
     (backup/'restore.json').write_text(json.dumps({'game':str(game),'files':manifest},indent=2),encoding='utf-8')
     for dest,data in files.items():
         dest.parent.mkdir(parents=True,exist_ok=True)

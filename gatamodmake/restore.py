@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from paths import documents_directory
 
 
 def main():
@@ -18,11 +19,19 @@ def main():
         raise SystemExit('Exit GTA5 before restoring')
     resolved=[]
     for item in info['files']:
-        path=(game/item['path']).resolve()
-        path.relative_to(game)
+        root_name=item.get('root','game')
+        if root_name=='game':
+            root=game
+        elif root_name=='documents':
+            root=documents_directory()/'Rockstar Games/GTA V'
+        else:
+            raise SystemExit(f'Unknown backup root: {root_name}')
+        path=(root/item['path']).resolve()
+        path.relative_to(root.resolve())
         if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest()!=item['sha256']:
             raise SystemExit(f'File changed since install; preserve and reconcile manually: {path}')
-        saved=(args.backup/item['path']).resolve()
+        saved_root=args.backup/(root_name if 'root' in item else '')
+        saved=(saved_root/item['path']).resolve()
         saved.relative_to(args.backup.resolve())
         if item['existed'] and not saved.is_file():
             raise SystemExit(f'Backup missing: {saved}')

@@ -15,7 +15,7 @@ python gatamodmake/build.py --source 'E:\edge下载\Rice 4.5_by_bili_6888704929_
 
 产物：`dist/ricebuddy/dlc.rpf`；中间文件与预览：`work/rice_buddy.blend`、`work/rice_preview.png`。`work/verification.json` 记录实际打包二进制的权重、索引、UV、贴图、组件和骨架检查。
 
-DLC 按 Legacy AddonPeds 实际格式打包：`setup2.xml` 指向 `appdata.xml`，根目录 `peds.rpf` 以 `PEDSTREAM_FILE` 注册，根目录 `peds.meta` 由启动 changeset 启用。内层 RPF 用公开 AddonPeds 样例作格式种子，保留游戏可识别的版本字段；从空 archive 新建得到的低版本 RPF 可能被游戏忽略，即使第三方解析器能读回。
+DLC 按 Legacy AddonPeds 实际格式打包：`setup2.xml` 指向 `appdata.xml`，根目录 `peds.rpf` 以 `PEDSTREAM_FILE` 注册；`PED_METADATA_FILE` 使用 AddonPeds Editor 相同的 `user:/UserMods/ap_m.xml` 路径。安装器将注册文件写入 Windows“文档”目录下的 `Rockstar Games/GTA V/UserMods/ap_m.xml`，只合并/替换 `rice_buddy` 条目并将该外部文件纳入备份与回退。内层 RPF 用公开 AddonPeds 样例作格式种子，保留游戏可识别的版本字段；从空 archive 新建得到的低版本 RPF 可能被游戏忽略，即使第三方解析器能读回。
 
 ## 转换策略与限制
 

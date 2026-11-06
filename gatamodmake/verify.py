@@ -18,13 +18,13 @@ def verify():
     manifest=json.loads((ROOT/'dist/manifest.json').read_text())
     assert hashlib.sha256(dlc.read_bytes()).hexdigest()==manifest['sha256']
     root=VPath(dlc)
-    for filename in ('appdata.xml','setup2.xml','peds.meta'):
+    for filename in ('appdata.xml','setup2.xml','ap_m.xml'):
         ET.fromstring((root/filename).read_bytes())
-    assert ET.fromstring((root/'peds.meta').read_bytes()).findtext('InitDatas/Item/Name')=='rice_buddy'
+    assert ET.fromstring((root/'ap_m.xml').read_bytes()).findtext('InitDatas/Item/Name')=='rice_buddy'
     content=ET.fromstring((root/'appdata.xml').read_bytes())
     files={item.findtext('filename'):item for item in content.findall('dataFiles/Item')}
     ped_path='o_ricebuddy:/peds.rpf'
-    metadata_path='o_ricebuddy:/peds.meta'
+    metadata_path='user:/UserMods/ap_m.xml'
     assert files[ped_path].find('disabled').get('value')=='true'
     assert files[ped_path].findtext('fileType')=='PEDSTREAM_FILE'
     assert files[metadata_path].find('disabled').get('value')=='true'

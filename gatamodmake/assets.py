@@ -95,20 +95,23 @@ def package():
  <deviceName>o_{PACK}</deviceName><datFile>appdata.xml</datFile>
  <timeStamp>11/05/2026 00:00:00</timeStamp><nameHash>{PACK}</nameHash>
  <contentChangeSetGroups><Item><NameHash>GROUP_STARTUP</NameHash><ContentChangeSets><Item>{PACK.upper()}_AUTOGEN</Item></ContentChangeSets></Item></contentChangeSetGroups>
- <type>EXTRACONTENT_COMPAT_PACK</type><order value="40"/><minorOrder value="0"/>
+ <startupScript /><scriptCallstackSize value="0" />
+ <type>EXTRACONTENT_COMPAT_PACK</type><order value="1"/><minorOrder value="0"/>
+ <isLevelPack value="false" /><dependencyPackHash /><requiredVersion /><subPackCount value="0"/>
 </SSetupData>'''
     content = f'''<?xml version="1.0" encoding="UTF-8"?>
 <CDataFileMgr__ContentsOfDataFileXml>
  <disabledFiles/><includedXmlFiles/><includedDataFiles/>
  <dataFiles>
   <Item><filename>o_{PACK}:/{ped_path}</filename><fileType>PEDSTREAM_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="true"/></Item>
-  <Item><filename>o_{PACK}:/peds.meta</filename><fileType>PED_METADATA_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="false"/></Item>
+ <Item><filename>user:/UserMods/ap_m.xml</filename><fileType>PED_METADATA_FILE</fileType><overlay value="false"/><disabled value="true"/><persistent value="false"/></Item>
  </dataFiles>
- <contentChangeSets><Item><changeSetName>{PACK.upper()}_AUTOGEN</changeSetName><filesToDisable/><filesToEnable><Item>o_{PACK}:/{ped_path}</Item><Item>o_{PACK}:/peds.meta</Item></filesToEnable><txdToLoad/><txdToUnload/><residentResources/><unregisterResources/></Item></contentChangeSets>
+ <contentChangeSets><Item><changeSetName>{PACK.upper()}_AUTOGEN</changeSetName><mapChangeSetData/><filesToInvalidate/><filesToDisable/><filesToEnable><Item>o_{PACK}:/{ped_path}</Item><Item>user:/UserMods/ap_m.xml</Item></filesToEnable><txdToLoad/><txdToUnload/><residentResources/><unregisterResources/></Item></contentChangeSets>
  <patchFiles/>
 </CDataFileMgr__ContentsOfDataFileXml>'''
-    files = {'setup2.xml':setup.encode(),'appdata.xml':content.encode(),
-             'peds.meta':(template/'peds.meta').read_bytes(),'peds.rpf':ped_archive}
+    # Retail and reference DLC XMLs carry a UTF-8 BOM; match them.
+    files = {'setup2.xml':b'\xef\xbb\xbf'+setup.encode(),'appdata.xml':b'\xef\xbb\xbf'+content.encode(),
+             'ap_m.xml':b'\xef\xbb\xbf'+(template/'peds.meta').read_bytes(),'peds.rpf':ped_archive}
     output = ROOT/f'dist/{PACK}/dlc.rpf'
     output.parent.mkdir(parents=True,exist_ok=True)
     dlc_seed = reference.read_bytes()
