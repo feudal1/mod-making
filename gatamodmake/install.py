@@ -33,8 +33,8 @@ def main():
     game=args.game.resolve()
     if not (game/'GTA5.exe').is_file() or not (game/'ScriptHookV.dll').is_file() or not args.asi.is_file():
         raise SystemExit('Missing game, ScriptHookV or built companion ASI')
-    running=subprocess.run(['tasklist','/FI','IMAGENAME eq GTA5.exe','/FO','CSV','/NH'],capture_output=True,text=True)
-    if 'gta5.exe' in running.stdout.lower():
+    running=subprocess.run(['tasklist','/FI','IMAGENAME eq GTA5.exe','/FO','CSV','/NH'],capture_output=True,text=True,errors='replace')
+    if 'gta5.exe' in (running.stdout or '').lower():
         raise SystemExit('Exit GTA5 first; no installed files changed')
     if any((game/n).exists() for n in ('OpenIV.asi','OpenRPF.asi','ClosedIV.asi')):
         raise SystemExit('Existing RPF loader found; reconcile loaders before installing RageOpenV')
@@ -71,8 +71,22 @@ def main():
             rage_config.add_section(section)
         rage_config.set(section,key,'true')
     rage_buffer=io.StringIO();rage_config.write(rage_buffer)
+    # Retail dlcpacks are NG-encrypted; pymateria exports plaintext RPF7 that the
+    # game's pack discovery pass rejects. Encrypt a temp copy via gtautil.
+    dlc_bytes=(ROOT/f'dist/{pack}/dlc.rpf').read_bytes()
+    gtautil=ROOT/'vendor/gtautil/GTAUtil.exe'
+    if gtautil.is_file():
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            tmp=Path(td)/'dlc.rpf'
+            tmp.write_bytes(dlc_bytes)
+            proc=subprocess.run([str(gtautil),'fixarchive','--input',str(tmp),'--recursive'],
+                                input=str(game)+'\n',capture_output=True,text=True,errors='replace',timeout=600)
+            if proc.returncode!=0 or not tmp.is_file():
+                raise SystemExit(f'gtautil fixarchive failed: {proc.stderr.strip()}')
+            dlc_bytes=tmp.read_bytes()
     files={game/'RageOpenV.asi':(ROOT/'vendor/RageOpenV/RageOpenV.asi').read_bytes(),
-           game/f'newmods/dlcpacks/{pack}/dlc.rpf':(ROOT/f'dist/{pack}/dlc.rpf').read_bytes(),
+           game/f'newmods/dlcpacks/{pack}/dlc.rpf':dlc_bytes,
            dlclist:xml,game/'GameBuddyStory.asi':args.asi.read_bytes(),
            ini:buffer.getvalue().encode('utf-8'),
            rage_ini:rage_buffer.getvalue().encode('utf-8')}
