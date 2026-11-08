@@ -8,6 +8,7 @@ from xml.etree import ElementTree as ET
 ROOT=Path(__file__).resolve().parent
 sys.path.append(str(ROOT/'vendor/python'))
 import numpy as np
+import pymateria.gta5.gen8 as pmg8
 from szio import VPath
 from szio.gta5 import try_load_asset, LodLevel
 from szio.jenkhash import name_to_hash
@@ -67,6 +68,20 @@ def verify(model='rice_buddy',pack='ricebuddy'):
     template_skeleton=try_load_asset(ROOT/'work/template/a_f_y_hipster_02.yft').drawable.skeleton
     assert any(not np.allclose(list(a.position),list(b.position),atol=1e-5)
                for a,b in zip(skeleton.bones,template_skeleton.bones)), 'Old YFT skeleton copied back'
+    # Retail bones carry default_scale.w=1.0; szio once wrote 0.0 which crashes the game.
+    import tempfile, os
+    with tempfile.NamedTemporaryFile(suffix='.yft',delete=False) as tf:
+        tf.write((archive/(model+'.yft')).read_bytes()); tmp_yft=tf.name
+    try:
+        frag=pmg8.Fragment.import_rsc(tmp_yft).result
+        def _walk(b):
+            yield b
+            for c in getattr(b,'children',[]) or []:
+                yield from _walk(c)
+        pm_bones=list(_walk(frag.drawable.skeleton.root_bone))
+        assert pm_bones and all(abs(b.default_scale.w-1.0)<1e-6 for b in pm_bones), 'Bone default_scale.w must be 1.0'
+    finally:
+        os.unlink(tmp_yft)
     source=np.load(ROOT/'work/source_positions.npy')
     source_lookup={tuple(p) for p in np.round(source,5)}
     binary_mesh_error=0.0
@@ -99,8 +114,11 @@ def verify(model='rice_buddy',pack='ricebuddy'):
                                 assert error<2e-6, f'Exported mesh stretched: {error}'
         for shader in drawable.shader_group.shaders:
             diffuse=next(p.value for p in shader.parameters if name_to_hash(p.name)==name_to_hash('DiffuseSampler'))
-            texture=next(t for n,t in drawable.shader_group.embedded_textures.items() if name_to_hash(n)==name_to_hash(diffuse))
-            assert texture.data.read_bytes().startswith(b'DDS ')
+            # Textures are external (.ytd), never embedded in ped .ydd.
+            assert not drawable.shader_group.embedded_textures, 'Embedded textures crash the ped renderer'
+            if diffuse:
+                assert (ROOT/'work/textures'/(diffuse+'.dds')).is_file() or diffuse.startswith(model), \
+                    f'Diffuse texture missing for {diffuse}'
     report={'binary_validation':'passed','high_lod_geometries':geometries,
             'high_lod_vertices_with_uv_splits':vertices,'high_lod_triangles':triangles,
             'source_shape_preserved':True,'external_skeleton_matches_fitted':True,

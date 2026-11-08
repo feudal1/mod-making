@@ -35,6 +35,7 @@ def main():
     run([python,ROOT/'assets.py','extract','--game',args.game,'--model',args.model],work/'extract.log')
     run([args.blender,'-b','--factory-startup','--python-exit-code','1','--python',
          ROOT/'blender_build.py','--',args.source.resolve(),args.model],work/'build.log')
+    run([python,ROOT/'build_ytd.py','--model',args.model],work/'build_ytd.log')
     run([python,ROOT/'assets.py','package','--model',args.model,'--pack',args.pack],work/'package.log')
     run([python,ROOT/'verify.py','--model',args.model,'--pack',args.pack],work/'verify.log')
     print('Built:',ROOT/f'dist/{args.pack}/dlc.rpf')

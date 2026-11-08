@@ -151,7 +151,12 @@ def package(model=MODEL, pack=PACK):
     template = ROOT/'work/template'
     stream_dir = ROOT/'dist/stream'
     for ext in ('.ymt','.ytd'):
-        shutil.copy2(template/(TEMPLATE+ext),stream_dir/(model+ext))
+        dst = stream_dir/(model+ext)
+        # A custom .ytd built by build_ytd.py (real PMX textures) takes
+        # precedence over the hipster template copy.
+        if ext == '.ytd' and dst.is_file():
+            continue
+        shutil.copy2(template/(TEMPLATE+ext),dst)
     reference = VPath(ROOT/'vendor/addonpeds-reference.dlc.rpf')
     ped_seed = (reference/'peds.rpf').read_bytes()
     ped_archive = make_rpf({p.name:p.read_bytes() for p in stream_dir.iterdir()

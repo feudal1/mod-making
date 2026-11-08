@@ -84,7 +84,19 @@ def convert_materials(mesh):
         image = next((n.image for n in old.node_tree.nodes if n.type == 'TEX_IMAGE'
                       and n.name == 'mmd_base_tex' and n.image), None)
         if image is None:
-            raise ValueError(f'Missing diffuse texture: {old.name}')
+            # Textureless PMX material (beads/toon-only): give it a neutral
+            # white DDS so the ped shader still has a DiffuseSampler.
+            image_name = MODEL + '_notex' + str(index)
+            flat = bpy.data.images.get(image_name) or bpy.data.images.new(image_name, 4, 4, alpha=True)
+            flat.colorspace_settings.name = 'sRGB'
+            flat.generated_color = (1, 1, 1, 1)
+            flat.pixels[:] = [1, 1, 1, 1] * 16
+            flat.update()
+            source_path = texture_dir/(image_name + '.png')
+            flat.filepath_raw = str(source_path)
+            flat.file_format = 'PNG'
+            flat.save()
+            image = flat
         image.filepath = bpy.path.abspath(image.filepath)
         if not Path(image.filepath).is_file():
             raise FileNotFoundError(image.filepath)
@@ -98,9 +110,13 @@ def convert_materials(mesh):
         # texdict crashes the Legacy ped renderer (verified twice). Keep
         # textures external in the .ytd instead.
         diffuse.texture_properties.embedded = False
+        # Stock ped shaders keep TextureSamplerDiffPal=None and
+        # VolumeSampler='givemechecker' (an engine-side dev texture that is
+        # never shipped in the ped .ytd). Match that exactly: leave DiffPal
+        # imageless, and point VolumeSampler at a nominal 'givemechecker'
+        # image so Sollumz exports the stock parameter values.
         for sampler, color in [('BumpSampler', (0.5,0.5,1,1)),
-                               ('SpecSampler', (0,0,0,1)),
-                               ('TextureSamplerDiffPal', (1,1,1,1))]:
+                               ('SpecSampler', (0,0,0,1))]:
             node = mat.node_tree.nodes.get(sampler)
             if node:
                 image_name = MODEL + '_' + sampler
@@ -111,6 +127,16 @@ def convert_materials(mesh):
                 flat.update()
                 node.image = dds_image(flat)
                 node.texture_properties.embedded = False
+        vol = next((n for n in mat.node_tree.nodes
+                    if n.type == 'TEX_IMAGE' and n.name.lower() == 'volumesampler'), None)
+        if vol is not None:
+            flat = bpy.data.images.get('givemechecker') or bpy.data.images.new('givemechecker',4,4,alpha=True)
+            flat.colorspace_settings.name = 'Non-Color'
+            flat.generated_color = (0.5,0.5,0.5,1)
+            flat.pixels[:] = list((0.5,0.5,0.5,1))*16
+            flat.update()
+            vol.image = dds_image(flat)
+            vol.texture_properties.embedded = False
         mesh.data.materials[index] = mat
 
 

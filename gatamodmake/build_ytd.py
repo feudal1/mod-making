@@ -23,7 +23,8 @@ TEXDIR = ROOT/'work/textures'
 # Hipster's stock .ytd: keep its textures so any component the .ymt still
 # references (and the degenerate placeholder drawables) don't lose theirs.
 BASE_YTD = ROOT/'work/template/a_f_y_hipster_02.ytd'
-OUT = ROOT/'dist/stream/rice_buddy.ytd'
+MODEL = 'rice_buddy'
+OUT = ROOT/'dist/stream'/f'{MODEL}.ytd'
 
 
 def dds_size(path):
@@ -35,6 +36,13 @@ def dds_size(path):
 
 
 def main():
+    global MODEL, OUT
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--model', default='rice_buddy')
+    args = ap.parse_args()
+    MODEL = args.model
+    OUT = ROOT/'dist/stream'/f'{MODEL}.ytd'
     rice = {}
     for dds in sorted(TEXDIR.glob('*.dds')):
         name = dds.stem.lower()
