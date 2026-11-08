@@ -105,6 +105,31 @@ def main():
             rage_config.add_section(section)
         rage_config.set(section,key,'true')
     rage_buffer=io.StringIO();rage_config.write(rage_buffer)
+    # Ped InitData must reach the game as a loose XML on the user: device --
+    # loose files inside a newmods dlc.rpf crash the metadata loader at mount.
+    # Merge our ped's InitData item into the shared ap_m.xml (AddonPeds style).
+    from paths import documents_directory
+    usermods=documents_directory()/'Rockstar Games/GTA V/UserMods'
+    ap_m=usermods/'ap_m.xml'
+    new_item=ET.fromstring((ROOT/f'dist/{pack}'/'ap_m.xml').read_bytes()
+                           .lstrip(b'\xef\xbb\xbf')).find('InitDatas/Item')
+    if ap_m.is_file():
+        ap_tree=ET.parse(ap_m)
+        ap_root=ap_tree.getroot()
+    else:
+        ap_root=ET.Element('CPedModelInfo__InitDataList')
+        txd=ET.SubElement(ap_root,'residentTxd');txd.text='comp_peds_generic'
+        ET.SubElement(ap_root,'residentAnims')
+        ET.SubElement(ap_root,'InitDatas')
+        ap_tree=ET.ElementTree(ap_root)
+    init=ap_root.find('InitDatas')
+    for stale in [i for i in init.findall('Item') if i.findtext('Name')==model]:
+        init.remove(stale)
+    init.append(new_item)
+    ET.indent(ap_tree)
+    ap_buf=io.BytesIO()
+    ap_tree.write(ap_buf,encoding='utf-8',xml_declaration=True)
+    ap_bytes=b'\xef\xbb\xbf'+ap_buf.getvalue()
     # Retail dlcpacks are NG-encrypted; pymateria exports plaintext RPF7 that the
     # game's pack discovery pass rejects. Encrypt a temp copy via gtautil.
     dlc_bytes=(ROOT/f'dist/{pack}/dlc.rpf').read_bytes()
@@ -119,17 +144,19 @@ def main():
             if proc.returncode!=0 or not tmp.is_file():
                 raise SystemExit(f'gtautil fixarchive failed: {proc.stderr.strip()}')
             dlc_bytes=align_ng_key(tmp.read_bytes(),ROOT/f'dist/{pack}/dlc.rpf')
-    files={game/'RageOpenV.asi':(ROOT/'vendor/RageOpenV/RageOpenV.asi').read_bytes(),
-           game/f'newmods/dlcpacks/{pack}/dlc.rpf':dlc_bytes,
-           dlclist:xml,game/'GameBuddyStory.asi':args.asi.read_bytes(),
-           ini:buffer.getvalue().encode('utf-8'),
-           rage_ini:rage_buffer.getvalue().encode('utf-8')}
+    files=[('game',game/'RageOpenV.asi',(ROOT/'vendor/RageOpenV/RageOpenV.asi').read_bytes()),
+           ('game',game/f'newmods/dlcpacks/{pack}/dlc.rpf',dlc_bytes),
+           ('game',dlclist,xml),
+           ('game',game/'GameBuddyStory.asi',args.asi.read_bytes()),
+           ('game',ini,buffer.getvalue().encode('utf-8')),
+           ('game',rage_ini,rage_buffer.getvalue().encode('utf-8')),
+           ('documents',ap_m,ap_bytes)]
     backup=Path(r'E:\my_data\gta5-mod-backups')/(pack+'-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
     backup.mkdir(parents=True,exist_ok=False)
     manifest=[]
-    for dest,data in files.items():
-        relative=dest.relative_to(game)
-        root_name='game'
+    for root_name,dest,data in files:
+        root=game if root_name=='game' else usermods.parent
+        relative=dest.relative_to(root)
         old=backup/root_name/relative
         exists=dest.is_file()
         if exists:
@@ -138,7 +165,7 @@ def main():
         manifest.append({'root':root_name,'path':str(relative),'existed':exists,
                          'sha256':hashlib.sha256(data).hexdigest()})
     (backup/'restore.json').write_text(json.dumps({'game':str(game),'files':manifest},indent=2),encoding='utf-8')
-    for dest,data in files.items():
+    for root_name,dest,data in files:
         dest.parent.mkdir(parents=True,exist_ok=True)
         dest.write_bytes(data)
         assert hashlib.sha256(dest.read_bytes()).hexdigest()==hashlib.sha256(data).hexdigest()

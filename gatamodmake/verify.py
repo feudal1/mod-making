@@ -34,7 +34,7 @@ def verify(model='rice_buddy',pack='ricebuddy'):
     root=VPath(dlc)
     for filename in ('content.xml','setup2.xml','common/data/peds.meta'):
         ET.fromstring((root/filename).read_bytes())
-    meta=ET.fromstring((root/'common/data/peds.meta').read_bytes())
+    meta=ET.fromstring((root/'common/data/peds.meta').read_bytes().lstrip(b'\xef\xbb\xbf'))
     assert meta.findtext('InitDatas/Item/Name')==model
     content=ET.fromstring((root/'content.xml').read_bytes())
     files={item.findtext('filename'):item for item in content.findall('dataFiles/Item')}

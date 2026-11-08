@@ -79,7 +79,10 @@ def ped_metadata(model, template_name='ped_item_female.xml'):
     item = ET.parse(ROOT/'work/template'/template_name).getroot()
     item.find('Name').text = model
     root = ET.Element('CPedModelInfo__InitDataList')
-    ET.SubElement(root,'residentTxd')
+    txd = ET.SubElement(root,'residentTxd')
+    # Retail peds.meta names comp_peds_generic here; an empty element left the
+    # ped registration without its resident TXD (startup crash candidate).
+    txd.text = 'comp_peds_generic'
     ET.SubElement(root,'residentAnims')
     ET.SubElement(root,'InitDatas').append(item)
     ET.indent(root)
@@ -121,6 +124,10 @@ def pack_xml(pack):
     dev_upper = f'dlc_{pack.upper()}'
     cs = f'{pack.upper()}_AUTOGEN'
     stream = f'{dev}:/%PLATFORM%/models/cdimages/peds/{pack}_streamedpeds.rpf'
+    # In-pack peds.meta works only when the pack is mounted from the real
+    # update/x64/dlcpacks directory (the stock DLC device serves loose files;
+    # the newmods device crashes on them). user:/UserMods/ap_m.xml on the
+    # user: device never registers the InitData on this build.
     meta = f'{dev}:/common/data/peds.meta'
     setup = f'''<?xml version="1.0" encoding="UTF-8"?>
 <SSetupData>
@@ -162,11 +169,9 @@ def package(model=MODEL, pack=PACK):
     ped_archive = make_rpf({p.name:p.read_bytes() for p in stream_dir.iterdir()
                             if p.suffix in ('.ydd','.yft','.ytd','.ymt') and p.stem==model},ped_seed,strip_seed=True)
     ped_path=f'x64/models/cdimages/peds/{pack}_streamedpeds.rpf'
-    meta_path='common/data/peds.meta'
     setup_xml, content_xml = pack_xml(pack)
-    meta_buf = io.BytesIO(ped_metadata(model))
     files = {'setup2.xml':setup_xml,'content.xml':content_xml,
-             meta_path:b'\xef\xbb\xbf'+meta_buf.getvalue(),ped_path:ped_archive}
+             'common/data/peds.meta':b'\xef\xbb\xbf'+ped_metadata(model),ped_path:ped_archive}
     output = ROOT/f'dist/{pack}/dlc.rpf'
     output.parent.mkdir(parents=True,exist_ok=True)
     dlc_seed = reference.read_bytes()
