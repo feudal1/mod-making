@@ -95,23 +95,28 @@ def verify(model='rice_buddy',pack='ricebuddy'):
     source=np.load(ROOT/'work/fitted_positions.npy')
     source_lookup={tuple(p) for p in np.round(source,5)}
     binary_mesh_error=0.0
-    # Only upper-body drawables ship; degenerate placeholders crash the game.
-    assert 1<=len(data.drawables)<=10
+    # The stock .ymt resolves every component drawable by name hash; a missing
+    # slot crashes the game while assembling the ped. The dictionary must ship
+    # exactly the template's drawable set -- real mesh in the upper slots,
+    # degenerate stub triangles elsewhere.
+    template_ydd=try_load_asset(ROOT/'work/template/a_f_y_hipster_02.ydd')
+    assert set(data.drawables)==set(template_ydd.drawables), \
+        f'Drawable set {sorted(data.drawables)} != stock {sorted(template_ydd.drawables)}'
     geometries=vertices=triangles=0
     for name,drawable in data.drawables.items():
-        # Ped drawables must embed the skeleton; without it the game cannot
-        # bind the skinned mesh and renders a scarecrow.
-        assert drawable.skeleton is not None and drawable.skeleton.bones, \
-            f'{name}: no embedded skeleton'
-        assert len(drawable.skeleton.bones)==len(skeleton.bones), \
-            f'{name}: embedded skeleton does not match the .yft'
-        for emb,ref in zip(drawable.skeleton.bones,skeleton.bones):
-            assert emb.tag==ref.tag and emb.parent_index==ref.parent_index
-            assert np.allclose(list(emb.position),list(ref.position),atol=1e-6,rtol=0)
-            ra,rb=np.array(emb.rotation),np.array(ref.rotation)
-            assert min(np.abs(ra-rb).max(),np.abs(ra+rb).max())<1e-6
         is_upper=name_to_hash(name) in {name_to_hash(f'uppr_{i:03}_r') for i in range(10)}
-        assert is_upper, f'Non-upper drawable leaked into addon: {name}'
+        if is_upper:
+            # Mesh-carrying drawables must embed the skeleton; without it the
+            # game cannot bind the skinned mesh and renders a scarecrow.
+            assert drawable.skeleton is not None and drawable.skeleton.bones, \
+                f'{name}: no embedded skeleton'
+            assert len(drawable.skeleton.bones)==len(skeleton.bones), \
+                f'{name}: embedded skeleton does not match the .yft'
+            for emb,ref in zip(drawable.skeleton.bones,skeleton.bones):
+                assert emb.tag==ref.tag and emb.parent_index==ref.parent_index
+                assert np.allclose(list(emb.position),list(ref.position),atol=1e-6,rtol=0)
+                ra,rb=np.array(emb.rotation),np.array(ref.rotation)
+                assert min(np.abs(ra-rb).max(),np.abs(ra+rb).max())<1e-6
         assert drawable.models.get(LodLevel.HIGH)
         for lod,models in drawable.models.items():
             for model in models:

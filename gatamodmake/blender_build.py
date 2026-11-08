@@ -1,6 +1,7 @@
 """Run inside Blender 4.5, via build.py. Local game assets never enter Git."""
 import json
 import math
+import shutil
 import sys
 import subprocess
 from collections import defaultdict
@@ -225,12 +226,16 @@ def retarget(mesh, source, target):
     (ROOT/'work/fitted_skeleton.json').write_text(json.dumps([
         {'name':b.name,'tag':b.tag,'parent':b.parent_index,'position':list(b.position),
          'rotation':list(b.rotation),'scale':list(b.scale)} for b in skeleton.bones],indent=2),encoding='utf-8')
-    # Patch the native YFT skeleton directly, preserving opaque template shader/physics data.
-    import pymateria.gta5.gen8 as pmg8
-    from szio.gta5.native.adapters.drawable import _save_skeleton_native
-    fragment = pmg8.Fragment.import_rsc(ROOT/'work/template/a_f_y_hipster_02.yft').result
-    _save_skeleton_native(skeleton, fragment.drawable)
-    pmg8.Fragment.export_rsc(fragment, ROOT/'dist/stream'/(MODEL+'.yft'))
+    # pymateria's Fragment.export_rsc is lossy (roundtrip drops ~400 bytes the
+    # model API never exposes) and the exported .yft crashes the game during
+    # ped streaming. The fitted skeleton is the stock skeleton anyway, so the
+    # byte-perfect template .yft is shipped verbatim.
+    template_skeleton = try_load_asset(ROOT/'work/template/a_f_y_hipster_02.yft').drawable.skeleton
+    assert len(template_skeleton.bones) == len(skeleton.bones)
+    for sb, fb in zip(template_skeleton.bones, skeleton.bones):
+        assert np.allclose(list(sb.position), list(fb.position), atol=1e-5), \
+            f'Fitted skeleton diverged from stock at {fb.name}; cannot ship template .yft'
+    shutil.copy2(ROOT/'work/template/a_f_y_hipster_02.yft', ROOT/'dist/stream'/(MODEL+'.yft'))
     return {'vertices': len(vertices), 'source_bones': len(source.data.bones),
             'target_bones': len(target.data.bones), 'mapped_joints': len(direct),
             'max_influences': max(map(len, weights)), 'mesh_rest_max_error_m': error,
@@ -299,16 +304,19 @@ def main():
     upper = [o for o in drawables if name_to_hash(o.name) in upper_hashes]
     if not upper:
         raise ValueError('No upper-body component in template')
-    for drawable in drawables:
-        if drawable not in upper:
-            bpy.data.objects.remove(drawable, do_unlink=True)
-    # Every drawable in a working ped .ydd embeds its own skeleton: Sollumz only
+    # Keep every drawable slot: the stock .ymt resolves each component by name
+    # hash and a missing entry crashes the game while it assembles the ped.
+    stubs = [d for d in drawables if d not in upper]
+    for drawable in stubs:
+        for obj in list(drawable.children_recursive):
+            bpy.data.objects.remove(obj, do_unlink=True)
+    # Every mesh-carrying drawable must embed its own skeleton: Sollumz only
     # writes drawable.skeleton when the component object itself is an armature
     # (yddexport keeps skeleton=None for empties). Without it the game cannot
     # bind the skinned mesh and the ped renders as a scarecrow. Rebuild each
-    # kept component as an armature sharing the fitted skeleton; object.copy()
+    # upper component as an armature sharing the fitted skeleton; object.copy()
     # also carries the pose-bone constraints create_skeleton reads.
-    drawables = []
+    rebuilt = []
     for drawable in upper:
         for obj in list(drawable.children_recursive):
             bpy.data.objects.remove(obj, do_unlink=True)
@@ -324,9 +332,10 @@ def main():
         arm_obj.parent = target
         arm_obj.matrix_parent_inverse.identity()
         bpy.data.objects.remove(drawable, do_unlink=True)
-        drawables.append(arm_obj)
-    upper = drawables
-    for drawable in drawables:
+        rebuilt.append(arm_obj)
+    upper = rebuilt
+    drawables = stubs + upper
+    for drawable in upper:
         model = mesh.copy()
         model.data = mesh.data.copy()
         model.name = MODEL + '_model'
@@ -342,6 +351,33 @@ def main():
                 modifier.object = drawable
         if drawable != upper[0]:
             model.hide_render = True
+    for drawable in stubs:
+        model = mesh.copy()
+        model.data = mesh.data.copy()
+        model.name = MODEL + '_stub'
+        bpy.context.collection.objects.link(model)
+        model.parent = drawable
+        model.matrix_parent_inverse.identity()
+        model.sollum_type = SollumType.DRAWABLE_MODEL
+        # A degenerate triangle keeps variation entries valid without stock body fragments.
+        model.data.clear_geometry()
+        model.data.from_pydata([(0,0,0)]*3, [], [(0,1,2)])
+        group = model.vertex_groups.get('SKEL_Pelvis') or model.vertex_groups.new(name='SKEL_Pelvis')
+        group.add([0,1,2],1,'REPLACE')
+        if not model.data.uv_layers:
+            model.data.uv_layers.new(name='UVMap 0')
+        # Invisible drawables must still emit the full vertex format. A buffer
+        # missing DIFFUSE/SPECULAR colour channels crashes the ped renderer even
+        # though the triangle is never drawn.
+        for cname, ccol in (('Color 1',(1,1,1,1)), ('Color 2',(0,0,0,1))):
+            attr = model.data.color_attributes.get(cname) or model.data.color_attributes.new(
+                name=cname, type='BYTE_COLOR', domain='CORNER')
+            for value in attr.data:
+                value.color = ccol
+        model.hide_render = True
+        for level in (LODLevel.HIGH, LODLevel.MEDIUM, LODLevel.LOW, LODLevel.VERYLOW):
+            model.sz_lods.get_lod(level).mesh = model.data
+        model.sz_lods.active_lod_level = LODLevel.HIGH
     for obj in source_objects:
         bpy.data.objects.remove(obj, do_unlink=True)
     target.name = MODEL
@@ -357,8 +393,12 @@ def main():
         bundle.save(out, (target_format,))
     exported = try_load_asset(out/(MODEL+'.ydd'))
     assert exported is not None and len(exported.drawables) == len(drawables)
+    # Only mesh-carrying (upper) drawables need an embedded skeleton; stub
+    # slots ship skeleton=None exactly like the stock template does.
     assert all(d.skeleton is not None and d.skeleton.bones
-               for d in exported.drawables.values()), 'Exported drawable is missing its embedded skeleton'
+               for name,d in exported.drawables.items()
+               if name_to_hash(name) in upper_hashes), \
+        'Exported upper drawable is missing its embedded skeleton'
     report['drawables'] = len(exported.drawables)
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'work'/(MODEL+'.blend')))
     visible = next(o for o in upper[0].children if o.type=='MESH')
