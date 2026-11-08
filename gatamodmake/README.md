@@ -26,10 +26,11 @@ DLC 按 Legacy AddonPeds 实际格式打包：`setup2.xml` 指向 `appdata.xml`�
 ## 转换策略与限制
 
 - MMD Tools 导入比例 0.08，保留原始文件。筛除 MMD 边缘/顶点顺序辅助组，只使用变形骨骼权重；辅助骨按最近映射祖先归并，最多四权重并归一化。骨名映射同时支持日文标准骨架（下半身/上半身/…）和英文 rig（Hip/Waist/Spine/Chest、Shoulder/Arm/Elbow/Wrist、Thigh/Knee/Ankle/Toe、Thumb/Index/Middle/Ring/Pinky_0N_侧）。
-- 保留 PMX 原网格比例和静止姿态，导入后的顶点只整体平移到 GTA 骨盆原点，不按身体部位缩放、旋转或混合变形。以本机 `a_f_y_hipster_02` 的骨骼标签、层级和动画轴为基准，把 GTA rest 关节移到米浴对应关节；中间脊椎插值，辅助骨随父骨平移，骨长随源骨调整。
+- 保留 PMX 原网格比例和静止姿态，导入后的顶点只整体平移到 GTA 骨盆原点，不按身体部位缩放、旋转或混合变形。以本机 `a_f_y_hipster_02` 的骨骼标签、层级和动画轴为基准；**骨架保持 stock 不动**（GTA 动画按 stock 骨架制作，改动 rest 关节会让所有动画变形=草人），网格顶点按权重映射贴到 GTA 关节位置。
 - 清除 PMX shape keys，避免求值时恢复原始顶点。裙摆、头发、尾巴先刚性跟随映射祖先，未迁移 MMD 物理/表情。
 - 使用 ped_default_cutout.sps，生成中性法线/高光贴图；texconv 输出带 mipmap 的 BC3 DDS 并嵌入 YDD。
 - 保留原 YMT 的八个组件哈希；两个上衣选项承载完整人物，其他组件使用退化三角形隐藏。各 LOD 暂时使用同一网格，尚未优化远景。退化组件在游戏内的处理仍需验收。
+- **每个组件 drawable 必须是骨架对象**：Sollumz 只在 `child.type == "ARMATURE"` 时写 `drawable.skeleton`（yddexport），empty 组件导出的 .ydd 没有内嵌骨架，游戏拿不到蒙皮映射 → 渲染成草人。卡提希娅参考包每个 drawable 都有内嵌骨架，本流程已对照补齐并加 verify 断言（内嵌骨架逐骨匹配 .yft）。
 - YMT/YTD 从本机模板复制，仅留本地产物；YFT 在原生模板上更新外部骨架，保留模板不透明材质与物理数据，打包禁止再复制旧 YFT。模板碰撞/布料数据尚未按新比例重制，需要游戏内检查。自定义 YDD 不含原 NPC 的身体网格。核心 peds 元数据在本机是二进制，因此附加人物 peds.meta 根据固定公开示例配置女性动作。
 
 ## 安装 / 回退

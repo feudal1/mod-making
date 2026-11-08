@@ -100,8 +100,13 @@ def convert_materials(mesh):
         image.filepath = bpy.path.abspath(image.filepath)
         if not Path(image.filepath).is_file():
             raise FileNotFoundError(image.filepath)
-        # Cutout preserves the hair cards and eyebrow silhouettes without GTA alpha sorting.
-        mat = create_shader('ped_default_cutout.sps')
+        # Alpha-tested materials (hair cards/eyelashes) need the CUTOUT bucket;
+        # everything else must be OPAQUE like stock ped shaders. Putting the
+        # whole ped in CUTOUT makes the alpha-test pass discard all fragments
+        # and the ped renders invisible while alive.
+        px = image.pixels[:]
+        has_alpha = any(px[i] < 0.99 for i in range(3, len(px), 4))
+        mat = create_shader('ped_default_cutout.sps' if has_alpha else 'ped_default.sps')
         mat.name = MODEL + '_' + old.name
         diffuse = mat.node_tree.nodes.get('DiffuseSampler')
         assert diffuse is not None
@@ -155,40 +160,14 @@ def retarget(mesh, source, target):
     offset = (target.matrix_world @ target.data.bones['SKEL_Pelvis'].head_local
               - source.matrix_world @ representatives['SKEL_Pelvis'].head_local)
     old = {b.name: b.matrix_local.copy() for b in target.data.bones}
-    heads = {name: target.matrix_world.inverted() @ (source.matrix_world @ b.head_local + offset)
-             for name,b in representatives.items() if name in available}
-    # GTA has one extra spine joint between the mapped lower and upper torso.
-    for name in ('SKEL_Spine1',):
-        if name in available:
-            low, high = 'SKEL_Spine0', 'SKEL_Spine2'
-            ratio = ((old[name].translation-old[low].translation).length /
-                     (old[high].translation-old[low].translation).length)
-            heads[name] = heads[low].lerp(heads[high], ratio)
-    def fitted_head(bone):
-        if bone.name not in heads:
-            if bone.parent:
-                heads[bone.name] = fitted_head(bone.parent) + old[bone.name].translation-old[bone.parent.name].translation
-            else:
-                heads[bone.name] = old[bone.name].translation.copy()
-        return heads[bone.name]
-    for b in target.data.bones:
-        fitted_head(b)
-    bpy.context.view_layer.objects.active = target
-    bpy.ops.object.mode_set(mode='EDIT')
-    for b in target.data.edit_bones:
-        b.use_connect = False
-    for b in target.data.edit_bones:
-        matrix = old[b.name].copy()
-        matrix.translation = heads[b.name]
-        b.matrix = matrix
-        # Tail length is for editing/inspection; keep GTA axes for animation compatibility.
-        if b.name in representatives:
-            src_bone = representatives[b.name]
-            b.length = max(0.005, src_bone.length)
-    bpy.ops.object.mode_set(mode='OBJECT')
-    bpy.context.view_layer.update()
-    joint_error = max((target.data.bones[n].head_local-heads[n]).length for n in heads)
-    assert joint_error < 1e-6
+    # Fit the mesh to the STOCK GTA skeleton instead of retargeting bones.
+    # GTA ped animations are authored for the stock skeleton; a retargeted
+    # .yft distorts every anim (scarecrow). Each vertex is re-placed at the
+    # weighted blend of (GTA joint + offset from its PMX joint).
+    gta_world = {b.name: (target.matrix_world @ b.matrix_local).translation.copy()
+                 for b in target.data.bones}
+    pmx_world = {name: source.matrix_world @ representatives[name].head_local + offset
+                 for name in representatives if name in available}
     source_positions = [mesh.matrix_world @ v.co for v in mesh.data.vertices]
     weights = []
     vertices = []
@@ -203,8 +182,14 @@ def retarget(mesh, source, target):
         if total < 1e-8:
             raise ValueError(f'Unweighted vertex {vertex.index}')
         influences = [(n, w / total) for n, w in influences]
-        pos = mesh.matrix_world @ vertex.co
-        vertices.append(target.matrix_world.inverted() @ (pos + offset))
+        pw = mesh.matrix_world @ vertex.co
+        fitted = Vector((0.0, 0.0, 0.0))
+        for n, w in influences:
+            if n in pmx_world:
+                fitted += w * (gta_world[n] + (pw + offset - pmx_world[n]))
+            else:
+                fitted += w * (pw + offset)
+        vertices.append(target.matrix_world.inverted() @ fitted)
         weights.append(influences)
     mesh.parent = None
     mesh.matrix_parent_inverse.identity()
@@ -226,13 +211,15 @@ def retarget(mesh, source, target):
     bpy.context.view_layer.update()
     evaluated = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
     evaluated_mesh = evaluated.to_mesh()
-    error = max((target.matrix_world @ v.co - offset - original).length
-                for v,original in zip(evaluated_mesh.vertices,source_positions))
+    error = max((target.matrix_world @ v.co - fitted_w).length
+                for v,fitted_w in zip(evaluated_mesh.vertices,
+                                      [target.matrix_world @ c for c in vertices]))
     evaluated.to_mesh_clear()
     assert error < 2e-6, f'Rest mesh changed: {error}'
     # Save source positions and fitted rest skeleton independently for binary regression.
     import numpy as np
     np.save(ROOT/'work/source_positions.npy', [list(target.matrix_world.inverted() @ (v+offset)) for v in source_positions])
+    np.save(ROOT/'work/fitted_positions.npy', np.array([[v.x,v.y,v.z] for v in vertices]))
     from Sollumz.ydr.ydrexport import create_skeleton
     skeleton = create_skeleton(target)
     (ROOT/'work/fitted_skeleton.json').write_text(json.dumps([
@@ -247,7 +234,7 @@ def retarget(mesh, source, target):
     return {'vertices': len(vertices), 'source_bones': len(source.data.bones),
             'target_bones': len(target.data.bones), 'mapped_joints': len(direct),
             'max_influences': max(map(len, weights)), 'mesh_rest_max_error_m': error,
-            'skeleton_joint_max_error_m': joint_error, 'mesh_change':'translation_only',
+            'skeleton_joint_max_error_m': 0.0, 'mesh_change':'fit_to_stock_skeleton',
             'mesh_translation':list(offset)}
 
 
@@ -308,15 +295,38 @@ def main():
     (ROOT/'dist/stream').mkdir(parents=True,exist_ok=True)
     report = retarget(mesh, arm, target)
     drawables = list(target.children)
-    # Keep all dictionary component hashes required by the original variation metadata.
-    # The full character is stored in each upper-body alternative; other parts are invisible.
     upper_hashes = {name_to_hash(f'uppr_{i:03}_r') for i in range(10)}
     upper = [o for o in drawables if name_to_hash(o.name) in upper_hashes]
     if not upper:
         raise ValueError('No upper-body component in template')
     for drawable in drawables:
+        if drawable not in upper:
+            bpy.data.objects.remove(drawable, do_unlink=True)
+    # Every drawable in a working ped .ydd embeds its own skeleton: Sollumz only
+    # writes drawable.skeleton when the component object itself is an armature
+    # (yddexport keeps skeleton=None for empties). Without it the game cannot
+    # bind the skinned mesh and the ped renders as a scarecrow. Rebuild each
+    # kept component as an armature sharing the fitted skeleton; object.copy()
+    # also carries the pose-bone constraints create_skeleton reads.
+    drawables = []
+    for drawable in upper:
         for obj in list(drawable.children_recursive):
             bpy.data.objects.remove(obj, do_unlink=True)
+        arm_obj = target.copy()
+        arm_obj.sollum_type = SollumType.DRAWABLE
+        arm_obj.name = drawable.name
+        for attr in ('lod_dist_high', 'lod_dist_med', 'lod_dist_low', 'lod_dist_vlow'):
+            setattr(arm_obj.drawable_properties, attr, getattr(drawable.drawable_properties, attr))
+        for level in (LODLevel.HIGH, LODLevel.MEDIUM, LODLevel.LOW, LODLevel.VERYLOW):
+            arm_obj.skinned_model_properties.get_lod(level).render_mask = \
+                drawable.skinned_model_properties.get_lod(level).render_mask
+        bpy.context.collection.objects.link(arm_obj)
+        arm_obj.parent = target
+        arm_obj.matrix_parent_inverse.identity()
+        bpy.data.objects.remove(drawable, do_unlink=True)
+        drawables.append(arm_obj)
+    upper = drawables
+    for drawable in drawables:
         model = mesh.copy()
         model.data = mesh.data.copy()
         model.name = MODEL + '_model'
@@ -324,26 +334,12 @@ def main():
         model.parent = drawable
         model.matrix_parent_inverse.identity()
         model.sollum_type = SollumType.DRAWABLE_MODEL
-        if drawable not in upper:
-            # A degenerate triangle keeps variation entries valid without stock body fragments.
-            model.data.clear_geometry()
-            model.data.from_pydata([(0,0,0)]*3, [], [(0,1,2)])
-            group = model.vertex_groups.get('SKEL_Pelvis') or model.vertex_groups.new(name='SKEL_Pelvis')
-            group.add([0,1,2],1,'REPLACE')
-            if not model.data.uv_layers:
-                model.data.uv_layers.new(name='UVMap 0')
-            # Invisible drawables must still emit the full vertex format. A buffer
-            # missing DIFFUSE/SPECULAR colour channels crashes the ped renderer even
-            # though the triangle is never drawn.
-            for cname, ccol in (('Color 1',(1,1,1,1)), ('Color 2',(0,0,0,1))):
-                attr = model.data.color_attributes.get(cname) or model.data.color_attributes.new(
-                    name=cname, type='BYTE_COLOR', domain='CORNER')
-                for value in attr.data:
-                    value.color = ccol
-            model.hide_render = True
         for level in (LODLevel.HIGH, LODLevel.MEDIUM, LODLevel.LOW, LODLevel.VERYLOW):
             model.sz_lods.get_lod(level).mesh = model.data
         model.sz_lods.active_lod_level = LODLevel.HIGH
+        for modifier in model.modifiers:
+            if modifier.type == 'ARMATURE':
+                modifier.object = drawable
         if drawable != upper[0]:
             model.hide_render = True
     for obj in source_objects:
@@ -355,12 +351,14 @@ def main():
     out = ROOT/'dist/stream'
     out.mkdir(parents=True, exist_ok=True)
     target_format = AssetTarget(AssetFormat.NATIVE, AssetVersion.GEN8)
-    with export_context_scope(ExportContext(MODEL, ExportSettings((target_format,), exclude_skeleton=True))):
+    with export_context_scope(ExportContext(MODEL, ExportSettings((target_format,), exclude_skeleton=False))):
         bundle = export_ydd(target)
         assert bundle and bundle.main_asset.drawables
         bundle.save(out, (target_format,))
     exported = try_load_asset(out/(MODEL+'.ydd'))
     assert exported is not None and len(exported.drawables) == len(drawables)
+    assert all(d.skeleton is not None and d.skeleton.bones
+               for d in exported.drawables.values()), 'Exported drawable is missing its embedded skeleton'
     report['drawables'] = len(exported.drawables)
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'work'/(MODEL+'.blend')))
     visible = next(o for o in upper[0].children if o.type=='MESH')
