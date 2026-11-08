@@ -94,7 +94,10 @@ def convert_materials(mesh):
         diffuse = mat.node_tree.nodes.get('DiffuseSampler')
         assert diffuse is not None
         diffuse.image = dds_image(image)
-        diffuse.texture_properties.embedded = True
+        # Ped drawables must NOT embed a texture dictionary -- an embedded
+        # texdict crashes the Legacy ped renderer (verified twice). Keep
+        # textures external in the .ytd instead.
+        diffuse.texture_properties.embedded = False
         for sampler, color in [('BumpSampler', (0.5,0.5,1,1)),
                                ('SpecSampler', (0,0,0,1)),
                                ('TextureSamplerDiffPal', (1,1,1,1))]:
@@ -107,7 +110,7 @@ def convert_materials(mesh):
                 flat.pixels[:] = list(color)*16
                 flat.update()
                 node.image = dds_image(flat)
-                node.texture_properties.embedded = True
+                node.texture_properties.embedded = False
         mesh.data.materials[index] = mat
 
 
@@ -303,6 +306,14 @@ def main():
             group.add([0,1,2],1,'REPLACE')
             if not model.data.uv_layers:
                 model.data.uv_layers.new(name='UVMap 0')
+            # Invisible drawables must still emit the full vertex format. A buffer
+            # missing DIFFUSE/SPECULAR colour channels crashes the ped renderer even
+            # though the triangle is never drawn.
+            for cname, ccol in (('Color 1',(1,1,1,1)), ('Color 2',(0,0,0,1))):
+                attr = model.data.color_attributes.get(cname) or model.data.color_attributes.new(
+                    name=cname, type='BYTE_COLOR', domain='CORNER')
+                for value in attr.data:
+                    value.color = ccol
             model.hide_render = True
         for level in (LODLevel.HIGH, LODLevel.MEDIUM, LODLevel.LOW, LODLevel.VERYLOW):
             model.sz_lods.get_lod(level).mesh = model.data
