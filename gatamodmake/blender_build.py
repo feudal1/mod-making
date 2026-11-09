@@ -307,9 +307,28 @@ def main():
     # Keep every drawable slot: the stock .ymt resolves each component by name
     # hash and a missing entry crashes the game while it assembles the ped.
     stubs = [d for d in drawables if d not in upper]
-    for drawable in stubs:
+    for i, drawable in enumerate(stubs):
         for obj in list(drawable.children_recursive):
             bpy.data.objects.remove(obj, do_unlink=True)
+        if drawable.type == 'ARMATURE':
+            # Imported skeletoned drawables (head slots) would export an
+            # embedded skeleton attached to a degenerate stub -- the game
+            # crashes binding it. Re-create the slot as a plain drawable so
+            # it exports skeleton=None like the proven-working stubs.
+            old_name = drawable.name
+            stub = bpy.data.objects.new(old_name + '_tmp', None)
+            stub.sollum_type = SollumType.DRAWABLE
+            for attr in ('lod_dist_high', 'lod_dist_med', 'lod_dist_low', 'lod_dist_vlow'):
+                setattr(stub.drawable_properties, attr, getattr(drawable.drawable_properties, attr))
+            for level in (LODLevel.HIGH, LODLevel.MEDIUM, LODLevel.LOW, LODLevel.VERYLOW):
+                stub.skinned_model_properties.get_lod(level).render_mask = \
+                    drawable.skinned_model_properties.get_lod(level).render_mask
+            bpy.context.collection.objects.link(stub)
+            stub.parent = drawable.parent
+            stub.matrix_parent_inverse.identity()
+            bpy.data.objects.remove(drawable, do_unlink=True)
+            stub.name = old_name
+            stubs[i] = stub
     # Every mesh-carrying drawable must embed its own skeleton: Sollumz only
     # writes drawable.skeleton when the component object itself is an armature
     # (yddexport keeps skeleton=None for empties). Without it the game cannot

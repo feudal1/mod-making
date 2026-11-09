@@ -90,9 +90,14 @@
 - **米浴要正确贴图 = 必须做完整自洽四件套**：`.ydd`✅ `.yft`✅ `.ytd`✅（`build_ytd.py` 已能按 `sollumz_texture_name`=DDS文件名小写 生成 .ytd），**缺匹配米浴骨架的 `.ymt`**——这是当前唯一硬阻塞。
 - 自制 `.ytd`/`build_ytd.py`、外置/内嵌实验脚本在 `E:\edge下载\ricebuddy_repack\`（`build_rice_ydd_ytd.py` 等）。当前活动同伴 = **a2p**（`swap_model.ps1 -Pack a2p` 切换，Swappable 已补 riceydd/doa/milah/socialite）。
 
-## 2026-11-08 深夜二期：根因锁定 = pymateria 导出的 .yft（已实锤）
+## 2026-11-08 深夜二期：根因 = 内嵌骨架版 .ydd 里 **stub 槽带骨架**（已实锤）
 
-- **`.yft` 是凶手**：同配置只把 our-yft 换成 stock-yft（`bisyftk`），游戏直接进到 companion 生成、不再崩。今晚 overlay 崩与此前 4 文件覆盖崩是同一地址 `GTA5.exe+0x167c785`（minidump 证实，读空指针；CrashLogs 里近两天数十个 dump 全在这个 RVA）——不是 ydd、不是打包器、不是 content.xml，就是 `.yft` 文件内容把游戏干崩。（更早 PED_METADATA_FILE 崩记录的 0x6AF990 在 dump 里没出现，是不是同一码事未确证。）
+- **更正**：上一轮「.yft 是凶手」判错了。只换 stock-yft 那次只是崩点延后（frame 971→24655，仍死在 LOADINGSCREEN），不是修复。逐文件单挂实锤：**our .ydd 单独就崩**（`bisydd` 单挂 → 同址 0x167c785）。
+- **真凶**：8 drawable 里 stub 槽（head_000/head_001）带着 armature 导入时自带的骨架一起导出 → **骨架+退化三角形**组合把游戏干崩。修法：stub 槽重建为纯 empty drawable（`sollum_type=DRAWABLE`，无骨架），骨架只留在带真网格的 uppr 对。`blender_build.py` 已改，新版 8 drawable 全部 stub `bones=0`。
+- **佐证**：所有崩都是同一 RVA `GTA5.exe+0x167c785`（读空指针，CrashLogs 近两天几十个 dump 全在这）；挂载期崩；与打包器无关。
+- **附带结论（保留）**：pymateria `Fragment.export_rsc` 确实丢 ~400B，是否致崩未单独实锤，但 stock .yft 免费且语义相同，blender_build.py 已改直拷模板（带 1e-5 断言）——继续用，不再用 pymateria 写 yft。
+- **.ytd 无辜**：82 贴图含全部 50 个 stock hipster 贴图名，.ymt 引用全覆盖。
+- **可用 overlay 配置**（待进游戏确认）：`bisydd`(stub去骨架版ydd) + `bisytd` + `bisyftk` + stock ymt。构建器 `work/build_overlay.py`（pymateria fresh PackFile）。
 - **pymateria `Fragment.export_rsc` 有损**：stock .yft 不经任何修改 roundtrip 一遍就少 ~410B（13278→12868），缺的部分在模型 API 看不到的区段（fixup/未建模数据）。**任何时候都不要用 `pmg8.Fragment.export_rsc` 产 .yft**。
 - **修法**：fitted 骨架 = stock 骨架（fit-mesh-to-stock-skeleton 路线保证），`blender_build.py` 现在直接 `shutil.copy2` 模板 .yft（带 1e-5 一致性断言兜底），`dist/stream/rice_buddy.yft` 已是 stock 副本。
 - **次发现（.ydd drawable 清单必须配 .ymt）**：内嵌骨架版 .ydd 曾只剩 2 drawable（uppr 对），stock .ymt 按名字哈希找 8 个组件槽→疑似会崩。已改回**保留全部 8 drawable**：uppr 对 = 米浴网格+内嵌骨架（armature 化），其余 6 槽 = 退化三角形 stub（full vertex format：Color1/Color2+UV+SKEL_Pelvis 权重，缺通道会崩 renderer）。新版已验证：8 drawable、uppr 各 100 骨内嵌、stub 3 顶点全零。
