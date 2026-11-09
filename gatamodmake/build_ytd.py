@@ -139,9 +139,9 @@ def main():
         out = ROOT / 'work/_comp' / f'comp_{part}_{stem}.png'
         base.save(out)
         dst = out.with_suffix('.dds')
-        # Opaque parts don't need an alpha channel: DXT1 halves the bytes so
-        # the convention-name composites fit inside the RPF entry cap.
-        fmt = 'DXT5' if part in ('head', 'hair') else 'DXT1'
+        # DXT5 everywhere: the clothes' ~50% alpha must survive for the
+        # cutout shader's dithered see-through effect (DXT1 would crush it).
+        fmt = 'DXT5'
         subprocess.run([TEXCONV, '-nologo', '-y', '-ft', 'dds', '-f', fmt,
                         '-o', out.parent, out], check=True, capture_output=True)
         _comp_cache[key] = dst

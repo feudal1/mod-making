@@ -307,6 +307,7 @@ def retarget(mesh, source, target):
         pw = mesh.matrix_world @ vertex.co + offset
         vertices.append(target.matrix_world.inverted() @ pw)
         weights.append(influences)
+    # (vert positions already carry the global `fit` scale via source_positions)
     mesh.parent = None
     mesh.matrix_parent_inverse.identity()
     mesh.matrix_world.identity()
@@ -474,6 +475,8 @@ def main():
             for stem, node in used_atlases.items():
                 img = _PILImage.open(node.image.filepath).convert('RGBA').resize((1024, 1024))
                 qx, qy = ATLASES[stem]
+                # Clothes atlas goes in at ~50% alpha so the cutout shader
+                # renders the outfit as a see-through layer.
                 canvas.paste(img, (qx * 1024, qy * 1024))
                 # PIL pastes top-left-origin; Blender UV v is bottom-up and
                 # gets flipped to DDS v-down on export — mirror the row.
@@ -652,12 +655,78 @@ def main():
                   (0.90, 0.50, 0.99, 0.74), (0.90, 0.75, 0.99, 0.99)]
     part_uv_rects = {}
     part_meshes = {}
+    # "Transparent clothes" = drop the uniform but keep the accessories on the
+    # same material (boots, wristbands, flowers). The outfit is the big
+    # connected island of Body_2 faces; accessories are small islands.
+    clothes_drop = set()
+    if MODEL == 'derezhina':
+        b2 = {i for i, m in enumerate(mesh.data.materials)
+              if 'body_2' in m.name.lower()}
+        adj = defaultdict(set)
+        edge_faces = defaultdict(list)
+        for p in mesh.data.polygons:
+            if p.material_index in b2:
+                for e in p.edge_keys:
+                    edge_faces[e].append(p.index)
+        for e, fs in edge_faces.items():
+            for a in fs:
+                adj[a].update(x for x in fs if x != a)
+        seen = set()
+        islands = []
+        for p in mesh.data.polygons:
+            if p.index in seen or p.material_index not in b2:
+                continue
+            stack, isl = [p.index], set()
+            while stack:
+                f = stack.pop()
+                if f in isl:
+                    continue
+                isl.add(f)
+                stack.extend(adj[f] - isl)
+            islands.append(isl)
+            seen |= isl
+        for isl in islands:
+            if len(isl) >= 400:
+                clothes_drop |= isl
+        # Body_1 = skin + the blue underlayer (shorts/collar). Keep only the
+        # largest island (the skin body); smaller islands are garments.
+        b1 = {i for i, m in enumerate(mesh.data.materials)
+              if 'body_1' in m.name.lower()}
+        edge_faces = defaultdict(list)
+        for p in mesh.data.polygons:
+            if p.material_index in b1:
+                for e in p.edge_keys:
+                    edge_faces[e].append(p.index)
+        adj1 = defaultdict(set)
+        for e, fs in edge_faces.items():
+            for a in fs:
+                adj1[a].update(x for x in fs if x != a)
+        seen, islands1 = set(), []
+        for p in mesh.data.polygons:
+            if p.index in seen or p.material_index not in b1:
+                continue
+            stack, isl = [p.index], set()
+            while stack:
+                f = stack.pop()
+                if f in isl:
+                    continue
+                isl.add(f)
+                stack.extend(adj1[f] - isl)
+            islands1.append(isl)
+            seen |= isl
+        if len(islands1) > 1:
+            biggest = max(islands1, key=len)
+            for isl in islands1:
+                if isl is not biggest:
+                    clothes_drop |= isl
     for part in ('head', 'hair', 'uppr', 'lowr'):
         data = mesh.data.copy()
         bm = bmesh.new()
         bm.from_mesh(data)
+        SKIP_MATS = ('hairshadow',)
         to_del = [f for f in bm.faces if face_part[f.index] != part
-                or 'hairshadow' in data.materials[f.material_index].name.lower()]
+                or f.index in clothes_drop
+                or any(s in data.materials[f.material_index].name.lower() for s in SKIP_MATS)]
         bmesh.ops.delete(bm, geom=to_del, context='FACES')
         bm.to_mesh(data)
         bm.free()

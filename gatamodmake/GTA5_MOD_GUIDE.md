@@ -30,6 +30,18 @@ MMD PMX / Unity FBX → GTA5 Legacy (1.0.3889) 剧情模式 ped 替换/同伴。
 - 按面分到 head/hair/uppr/lowr 槽，每槽独立 drawable。头发面要按**主导骨名含 hair** 判（不然材质名不含 hair 的发束面落到 uppr）。
 - 部件 dominant 贴图按语义选（head→face 关键词），不是按面数 —— 颈部皮肤面数多过脸会把脸贴图挤成条带。
 
+### 贴地问题（浮空）
+- 悬空根因：GTA 走路动画把**骨盆钉在绝对高度**（~0.95m），脚到地只取决于腿链长度够不够 stock 腿。**改 rest 骨位/骨架下沉都救不了** —— rest 姿态下顶点位置不变，渲染时腿还是原来那么长。
+- 能踩地的办法只有：①整个模型等比放大到腿够 stock 长（比例不变只是变大只，推荐）；②定制骨盆更低的 .ycd 动画（vanilla 没有现成矮骨盆动画，得改动画文件，大工程）；③接受悬浮。
+- 只拉关节不拉顶点 = 步态变形且脚照样悬（顶点跟着原位置走，关节只是换了个枢轴）。
+- 腿链只拉 z 不拉 x/y = 骨骼方向被掰弯，跑步时腿像妖怪一样扭。
+
+### 部件级"隐藏衣服"（透明效果）
+- Unity 模型的皮肤/衣服/配件常共用材质和图集 —— **不能按材质删**（会把皮肤一起带走）。
+- 正确拆法：同一材质的面做**连通岛分析**（edge adjacency 洪泛）—— 衣服是一整块大岛，鞋/腕带/花等配件是小岛，删大留小就"衣服透明但配件在"。反向也成立（Body_1 = 皮肤大岛 + 内衣小岛，删小留大=脱内衣）。
+- `HairShadow` 之类 Unity 阴影贴花层直接删面。
+- 半透效果试过：Map2 alpha=128 + `ped_default_cutout.sps` —— cutout 是逐像素二值判定不是真混合，alpha=128 呈筛网状半透，能用但丑；DXT1 只有 1-bit alpha 会把半 alpha 压成 0（全消失），要保 alpha 必须 DXT5。
+
 ### 布料尾巴
 - `CHARACTER_CLOTH_MESH`（≤254 顶点），根顶点钉骨 + 大腿碰撞胶囊 + ped_cloth shader；weight~0.02、wind_scale~3.0 摆动明显。
 
@@ -42,6 +54,10 @@ MMD PMX / Unity FBX → GTA5 Legacy (1.0.3889) 剧情模式 ped 替换/同伴。
 - assets.py package 校验 = 打包产物逐字节回读对比源文件，不一致即挂（RPF 内层条目有大小上限会截断）。
 - 单文件 bisect 包（`build_overlay.py ydd|yft|ymt|ytd`）用来隔离哪个文件崩。
 - 进游戏闪退先查 `Documents\Rockstar Games\GTA V\launcher.log` 崩溃地址。
+
+### 调试技巧
+- **贴图归属 bisect**：拿不准某面归哪个组件/贴哪个贴图 → 把该部件约定名换成纯色测试贴图（如纯粉），进游戏看它变不变色。一下就能分清是"贴图内容错"还是"组件归属错"。
+- 预览只渲部分部件（leg 多）不代表产物坏，看 build.log 的 PARTS 计数。
 
 ## 待办
 - 眨眼：GTA 是 morph 驱动，Sollumz 不导 morph target，需手写 MorphController 块（未做）。
