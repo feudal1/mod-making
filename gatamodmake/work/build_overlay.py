@@ -53,6 +53,25 @@ VARIANTS = {
 }
 
 
+def _roundtrip(src, cls):
+    """Re-export a stock resource through pymateria (the lossy writer) to test
+    whether the writer itself produces a crashing file."""
+    import tempfile
+    obj = cls.import_rsc(str(src)).result
+    out = Path(__file__).resolve().parent / '_rt.rsc'
+    cls.export_rsc(obj, str(out))
+    return out.read_bytes()
+
+
+def variant_files(variant):
+    import pymateria.gta5.gen8 as pmg8
+    if variant == 'yftrt':
+        return {f'{PED}.yft': _roundtrip(TEMPLATE / f'{PED}.yft', pmg8.Fragment)}
+    if variant == 'ytdrt':
+        return {f'{PED}.ytd': _roundtrip(TEMPLATE / f'{PED}.ytd', pmg8.TextureDictionary)}
+    return {name: src.read_bytes() for name, src in VARIANTS[variant].items()}
+
+
 def make_rpf(files):
     archive = PackFile.create()
     for name, data in files.items():
@@ -139,12 +158,13 @@ def pack_xml(pack):
     return setup.encode('utf-8'), content.encode('utf-8')
 
 
+VARIANTS_EXTRA = ('yftrt', 'ytdrt')
+
+
 def build(variant):
     pack = f'bis{variant}'
-    ped_files = VARIANTS[variant]
-    for src in ped_files.values():
-        assert src.is_file(), src
-    inner = make_rpf({name: src.read_bytes() for name, src in ped_files.items()})
+    ped_files = variant_files(variant)
+    inner = make_rpf(ped_files)
     setup, content = pack_xml(pack)
     dlc = make_rpf({'setup2.xml': setup, 'content.xml': content,
                     f'x64/models/cdimages/{pack}.rpf': inner})
@@ -176,7 +196,7 @@ def install(pack, dlc):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('variants', nargs='+', choices=sorted(VARIANTS))
+    parser.add_argument('variants', nargs='+', choices=sorted(list(VARIANTS)+list(VARIANTS_EXTRA)))
     parser.add_argument('--install', action='store_true')
     args = parser.parse_args()
     running = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq GTA5.exe', '/FO', 'CSV', '/NH'],

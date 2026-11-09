@@ -113,3 +113,11 @@
 - 米浴 .ydd 的怪异之处（不一定致命）：`diffusesampler` 值是 PMX 原图名小写（`1`/`2`/`3`/`4`/`tex_chr1030_00_face_diff`，均存在于 rice .ytd）；`texturesamplerdiffpal`/`bumpsampler`/`specsamplerdiffpal` 指向 `rice_buddy_*` 贴图（也在 .ytd 里）；head drawable 无内嵌骨架（bones=0，hipster 的有 100）——骨架由 .yft 提供。
 - **".ytd 覆盖必崩"结论存疑**：当时测试的 .ydd 可能是内嵌贴图版或顶点 bug 版，变量没隔离。A2 证明同样的四件套 DLC 结构完全可行。
 - **当前测试包 `ricefull`** = `build_rice_four.py` 产物：ydd=`work_riceydd.ydd`（非内嵌修复版）+ yft=`dist/stream/rice_buddy.yft` + ymt=stock hipster + ytd=`dist/stream/rice_buddy.ytd`（69 贴图，含全部 hipster 贴图兜底）。已装 `update/x64/dlcpacks/ricefull/`（旧内嵌版备份 `dlc.rpf.bak-embedded-ydd`），dlclist 已切 ricefull。待进游戏验证。
+
+## 2026-11-09 上午三期：真凶翻案 = **addonpeds 老包**，模型已可见
+
+- **翻案**：之前所有 0x167c785 挂载崩都在 `karen + addonpeds` 同挂前提下。把 dlclist 清成只有原版条目 → 干净进世界；再挂我们的全部文件 → 依然正常。`addonpeds`（2015 格式老包，挂 `o_addonpeds:/peds.rpf`）才是全程的崩溃源，`.ydd`/`.yft`/`.ytd` 的「有罪」结论全是冤案（包括 roundtrip 崩——当时也挂着 addonpeds）。已把这两个条目从 dlclist 移除。
+- **里程碑**：`bisydd`(全槽米浴 .ydd) + `bisytd`(69 贴图) + `bisyftk`(stock .yft) + stock .ymt，干净进世界，**同伴模型渲染可见**。备份：`E:\edge下载\ricebuddy_repack\backup_20261109_model_visible\`（三个 dlc.rpf + 可用 dlclist.xml）。
+- **隐形根因**：stock .ymt 按 hash 从全部 8 槽挑组件，只有 uppr 两槽有真网格 → .ymt 挑空槽 = 隐形。修法：8 槽全部塞米浴网格+骨架（每槽一份完整全身网格，重复 draw 无 z-fight）。
+- **遗留**：贴图不对（待查 shader sampler 引用/贴图名映射）；`.yft` 维持 stock 直拷；`gameconfig.xml` 是 `.off`（没启用）+ 无 Heap/Packfile adjuster，目前不需但加多包时可能要。
+- **待办**：修贴图 → 合并三个 bis 包回正式单包 → 清理 update/x64/dlcpacks 下 20+ 测试包目录（含 addonpeds、rice* 系列、bis* 系列）。

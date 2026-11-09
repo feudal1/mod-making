@@ -64,7 +64,9 @@ def verify(model='rice_buddy',pack='ricebuddy'):
     for bone,expected in zip(skeleton.bones,fitted):
         assert bone.tag==expected['tag'] and bone.parent_index==expected['parent']
         assert np.allclose(list(bone.position),expected['position'],atol=1e-6,rtol=0)
-        assert np.allclose(list(bone.rotation),expected['rotation'],atol=1e-6,rtol=0)
+        # q and -q encode the same rotation; compare sign-invariantly.
+        ra,rb=np.array(bone.rotation),np.array(expected['rotation'])
+        assert min(np.abs(ra-rb).max(),np.abs(ra+rb).max())<1e-6
     # The mesh is fitted to the STOCK skeleton so retail anims play
     # undistorted; the exported .yft skeleton must therefore match the template.
     template_skeleton=try_load_asset(ROOT/'work/template/a_f_y_hipster_02.yft').drawable.skeleton
@@ -104,19 +106,18 @@ def verify(model='rice_buddy',pack='ricebuddy'):
         f'Drawable set {sorted(data.drawables)} != stock {sorted(template_ydd.drawables)}'
     geometries=vertices=triangles=0
     for name,drawable in data.drawables.items():
-        is_upper=name_to_hash(name) in {name_to_hash(f'uppr_{i:03}_r') for i in range(10)}
-        if is_upper:
-            # Mesh-carrying drawables must embed the skeleton; without it the
-            # game cannot bind the skinned mesh and renders a scarecrow.
-            assert drawable.skeleton is not None and drawable.skeleton.bones, \
-                f'{name}: no embedded skeleton'
-            assert len(drawable.skeleton.bones)==len(skeleton.bones), \
-                f'{name}: embedded skeleton does not match the .yft'
-            for emb,ref in zip(drawable.skeleton.bones,skeleton.bones):
-                assert emb.tag==ref.tag and emb.parent_index==ref.parent_index
-                assert np.allclose(list(emb.position),list(ref.position),atol=1e-6,rtol=0)
-                ra,rb=np.array(emb.rotation),np.array(ref.rotation)
-                assert min(np.abs(ra-rb).max(),np.abs(ra+rb).max())<1e-6
+        # Every slot carries the rice mesh: the stock .ymt picks drawables
+        # across all eight slots, so all are mesh-carrying and must embed
+        # the skeleton or the game cannot bind the skinned mesh.
+        assert drawable.skeleton is not None and drawable.skeleton.bones, \
+            f'{name}: no embedded skeleton'
+        assert len(drawable.skeleton.bones)==len(skeleton.bones), \
+            f'{name}: embedded skeleton does not match the .yft'
+        for emb,ref in zip(drawable.skeleton.bones,skeleton.bones):
+            assert emb.tag==ref.tag and emb.parent_index==ref.parent_index
+            assert np.allclose(list(emb.position),list(ref.position),atol=1e-6,rtol=0)
+            ra,rb=np.array(emb.rotation),np.array(ref.rotation)
+            assert min(np.abs(ra-rb).max(),np.abs(ra+rb).max())<1e-6
         assert drawable.models.get(LodLevel.HIGH)
         for lod,models in drawable.models.items():
             for model in models:
@@ -132,14 +133,11 @@ def verify(model='rice_buddy',pack='ricebuddy'):
                     assert 0<=g.shader_index<len(drawable.shader_group.shaders)
                     if lod==LodLevel.HIGH:
                         geometries+=1; vertices+=len(vb); triangles+=len(g.index_buffer)//3
-                    if not is_upper:
-                        assert np.allclose(vb['Position'],0), 'Stock geometry leaked into addon'
-                    else:
-                        for point in np.unique(vb['Position'],axis=0):
-                            if tuple(np.round(point.astype(float),5)) not in source_lookup:
-                                error=float(np.sqrt(((source-point)**2).sum(axis=1).min()))
-                                binary_mesh_error=max(binary_mesh_error,error)
-                                assert error<2e-6, f'Exported mesh stretched: {error}'
+                    for point in np.unique(vb['Position'],axis=0):
+                        if tuple(np.round(point.astype(float),5)) not in source_lookup:
+                            error=float(np.sqrt(((source-point)**2).sum(axis=1).min()))
+                            binary_mesh_error=max(binary_mesh_error,error)
+                            assert error<2e-6, f'Exported mesh stretched: {error}'
         for shader in drawable.shader_group.shaders:
             diffuse=next(p.value for p in shader.parameters if name_to_hash(p.name)==name_to_hash('DiffuseSampler'))
             # Textures are external (.ytd), never embedded in ped .ydd.

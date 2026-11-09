@@ -300,10 +300,12 @@ def main():
     (ROOT/'dist/stream').mkdir(parents=True,exist_ok=True)
     report = retarget(mesh, arm, target)
     drawables = list(target.children)
-    upper_hashes = {name_to_hash(f'uppr_{i:03}_r') for i in range(10)}
-    upper = [o for o in drawables if name_to_hash(o.name) in upper_hashes]
+    # Fill EVERY component slot with the rice mesh: the stock .ymt picks
+    # drawables by hash across all eight slots, and a slot carrying only a
+    # degenerate stub leaves the assembled ped invisible in-game.
+    upper = drawables
     if not upper:
-        raise ValueError('No upper-body component in template')
+        raise ValueError('No component drawables in template')
     # Keep every drawable slot: the stock .ymt resolves each component by name
     # hash and a missing entry crashes the game while it assembles the ped.
     stubs = [d for d in drawables if d not in upper]
@@ -412,12 +414,11 @@ def main():
         bundle.save(out, (target_format,))
     exported = try_load_asset(out/(MODEL+'.ydd'))
     assert exported is not None and len(exported.drawables) == len(drawables)
-    # Only mesh-carrying (upper) drawables need an embedded skeleton; stub
-    # slots ship skeleton=None exactly like the stock template does.
+    # Every slot now carries the rice mesh, so every exported drawable must
+    # embed the skeleton it was built with.
     assert all(d.skeleton is not None and d.skeleton.bones
-               for name,d in exported.drawables.items()
-               if name_to_hash(name) in upper_hashes), \
-        'Exported upper drawable is missing its embedded skeleton'
+               for d in exported.drawables.values()), \
+        'Exported drawable is missing its embedded skeleton'
     report['drawables'] = len(exported.drawables)
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'work'/(MODEL+'.blend')))
     visible = next(o for o in upper[0].children if o.type=='MESH')
