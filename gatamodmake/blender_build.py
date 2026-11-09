@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent
 MODEL = 'rice_buddy'
 sys.path.insert(0, str(ROOT / 'vendor'))
 sys.path.append(str(ROOT / 'vendor/python'))
+from mathutils import Vector, Matrix
 addon_utils.enable('mmd_tools', default_set=True)
 addon_utils.enable('Sollumz', default_set=True)
 assert bpy.context.preferences.addons.get('Sollumz'), 'Sollumz registration failed'
@@ -53,13 +54,43 @@ def bone_map(arm):
         for finger, num in [('Thumb', 0), ('Index', 1), ('Middle', 2), ('Ring', 3), ('Pinky', 4)]:
             for index in range(1, 4):
                 basic[f'{finger}_0{index}_{side}'] = f'SKEL_{prefix}_Finger{num}{index - 1}'
-    direct = {b.name: basic[b.mmd_bone.name_j] for b in arm.pose.bones if b.mmd_bone.name_j in basic}
+    # 3ds Max Biped naming (Unity/FBX exports, e.g. CampusLead).
+    biped = {'Pelvis': 'SKEL_Pelvis', 'Spine': 'SKEL_Spine0', 'Spine1': 'SKEL_Spine2',
+             'Spine2': 'SKEL_Spine3', 'Neck': 'SKEL_Neck_1', 'Head': 'SKEL_Head'}
+    for s, gta in biped.items():
+        basic[f'Bip001 {s}'] = gta
+    for side, prefix in [('L', 'L'), ('R', 'R')]:
+        for name, gta in [('Clavicle', 'Clavicle'), ('UpperArm', 'UpperArm'), ('Forearm', 'Forearm'),
+                          ('Hand', 'Hand'), ('Thigh', 'Thigh'), ('Calf', 'Calf'),
+                          ('Foot', 'Foot'), ('Toe0', 'Toe0')]:
+            basic[f'Bip001 {side} {name}'] = f'SKEL_{prefix}_{gta}'
+        for num in range(5):
+            for seg in range(3):
+                suff = str(num) if seg == 0 else f'{num}{seg}'
+                basic[f'Bip001 {side} Finger{suff}'] = f'SKEL_{prefix}_Finger{num}{seg}'
+
+    def _key(b):
+        mb = getattr(b, 'mmd_bone', None)
+        n = getattr(mb, 'name_j', '') or ''
+        return n if n in basic else b.name
+    direct = {b.name: basic[k] for b in arm.pose.bones if (k := _key(b)) in basic}
     resolved = {}
     for bone in arm.data.bones:
         ancestor = bone
         while ancestor and ancestor.name not in direct:
             ancestor = ancestor.parent
-        resolved[bone.name] = direct[ancestor.name] if ancestor else 'SKEL_Pelvis'
+        if ancestor and ancestor.name != bone.name:
+            resolved[bone.name] = direct[ancestor.name]
+        elif direct:
+            # Unmapped bone (bang physics bones hanging off a root/center
+            # node): bind to the GTA bone whose source joint is nearest, so
+            # the tuft follows the head instead of riding the pelvis.
+            bp = bone.head_local
+            nearest = min(direct,
+                          key=lambda n: (arm.data.bones[n].head_local - bp).length)
+            resolved[bone.name] = direct[nearest]
+        else:
+            resolved[bone.name] = 'SKEL_Pelvis'
     return direct, resolved
 
 
@@ -68,6 +99,10 @@ def convert_materials(mesh):
     mesh.data.uv_layers[0].name = get_uv_map_name(0)
     texture_dir = ROOT/'work/textures'
     texture_dir.mkdir(parents=True,exist_ok=True)
+    # Clear stale conversions from a previous model so its textures can't
+    # leak into this build's .ytd.
+    for stale in texture_dir.glob('*'):
+        stale.unlink()
     def dds_image(image):
         source_path = Path(bpy.path.abspath(image.filepath))
         if image.source == 'GENERATED':
@@ -146,6 +181,65 @@ def convert_materials(mesh):
         mesh.data.materials[index] = mat
 
 
+def align_limbs_to_gta(mesh, source, target, direct):
+    """Pose source limb bones to GTA rest directions and bake the pose in.
+
+    A source rig whose rest pose isn't GTA's T-pose (e.g. an FBX with bent or
+    A-posed arms) leaves those verts misaligned: the joints move to source
+    positions but retail animations assume stock rest directions. Rotate each
+    mapped limb bone in pose space so its world direction matches the GTA
+    bone's rest direction, apply as the new bind pose, then bake the mesh —
+    rigid rotations only, proportions untouched.
+    """
+    # Legs are usually GTA-compatible already; only arms/hands get pose-
+    # normalized (raised or A-posed source arms would otherwise hang wrong).
+    LIMBS = ('Clavicle', 'UpperArm', 'Forearm', 'Hand', 'Finger')
+    direct_inv = {}
+    for name, gta in direct.items():
+        direct_inv.setdefault(gta, name)
+    reps = [g for g in direct_inv
+            if any(k in g for k in LIMBS) and g in target.data.bones]
+    if not reps:
+        return
+    reps_set = set(reps)
+    reps.sort(key=lambda g: len(target.data.bones[g].parent_recursive))
+    sw, tw = source.matrix_world, target.matrix_world
+    bpy.context.view_layer.objects.active = source
+    bpy.ops.object.mode_set(mode='POSE')
+    for gta in reps:
+        src_name = direct_inv[gta]
+        pb = source.pose.bones.get(src_name)
+        tb = target.data.bones.get(gta)
+        if not pb or not tb:
+            continue
+        # FBX bone tails are placeholder stubs: the true bone direction is
+        # head -> first mapped child's head, on both rigs.
+        sc = next((source.pose.bones.get(c.name)
+                   for c in source.data.bones[src_name].children
+                   if direct.get(c.name) in reps_set), None)
+        tc = next((c for c in tb.children if c.name in reps_set), None)
+        if not sc or not tc:
+            continue
+        cur = (sw @ sc.head) - (sw @ pb.head)
+        tgt = (tw @ tc.head_local) - (tw @ tb.head_local)
+        if cur.length < 1e-6 or tgt.length < 1e-6:
+            continue
+        # Rotate around the bone's head, not the world origin — a bare
+        # rotation slings the whole limb off the body.
+        head_w = sw @ pb.head
+        rot = (Matrix.Translation(head_w)
+               @ cur.normalized().rotation_difference(tgt.normalized()).to_matrix().to_4x4()
+               @ Matrix.Translation(-head_w))
+        pb.matrix = sw.inverted() @ (rot @ (sw @ pb.matrix))
+        bpy.context.view_layer.update()
+    bpy.ops.pose.armature_apply(selected=False)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.context.view_layer.objects.active = mesh
+    for mod in mesh.modifiers:
+        if mod.type == 'ARMATURE':
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+
+
 def retarget(mesh, source, target):
     # PMX morph basis would otherwise overwrite the converted vertex positions at render/export.
     mesh.shape_key_clear()
@@ -156,20 +250,40 @@ def retarget(mesh, source, target):
     representatives = {}
     for name, target_name in direct.items():
         representatives.setdefault(target_name, source.data.bones[name])
-    # Keep GTA local rotation axes/tags, move rest joints to the untouched PMX.
-    # One translation recenters the entire character at the game's pelvis origin.
+    # Pose normalization to GTA rest directions was tried and produced
+    # worse deformation than it solved; joint-position retarget alone keeps
+    # the mesh and skeleton self-consistent.
+    # align_limbs_to_gta(mesh, source, target, direct)
+    # Skeleton adapts to the mesh: move every mapped GTA joint's rest position
+    # onto the PMX joint so the ped keeps PMX proportions. Bone rotations,
+    # hierarchy and tags stay stock so retail animations still drive the rig.
+    # One translation recenters the character at the game's pelvis origin.
     offset = (target.matrix_world @ target.data.bones['SKEL_Pelvis'].head_local
               - source.matrix_world @ representatives['SKEL_Pelvis'].head_local)
     old = {b.name: b.matrix_local.copy() for b in target.data.bones}
-    # Fit the mesh to the STOCK GTA skeleton instead of retargeting bones.
-    # GTA ped animations are authored for the stock skeleton; a retargeted
-    # .yft distorts every anim (scarecrow). Each vertex is re-placed at the
-    # weighted blend of (GTA joint + offset from its PMX joint).
-    gta_world = {b.name: (target.matrix_world @ b.matrix_local).translation.copy()
-                 for b in target.data.bones}
-    pmx_world = {name: source.matrix_world @ representatives[name].head_local + offset
-                 for name in representatives if name in available}
-    source_positions = [mesh.matrix_world @ v.co for v in mesh.data.vertices]
+    bpy.context.view_layer.objects.active = target
+    bpy.ops.object.mode_set(mode='EDIT')
+    moved = 0
+    # Cosmetic stance tweaks: PMX legs sit slightly wide and shoulders slightly
+    # narrow versus a natural GTA idle, so nudge the root joints a touch.
+    # Stance tweaks are per-model: rice needed legs out / knees+arms in.
+    NUDGES = {'rice_buddy': {'SKEL_L_Thigh': (-0.05, 0, 0), 'SKEL_R_Thigh': (0.05, 0, 0),
+                             'SKEL_L_Calf': (0.03, 0, 0), 'SKEL_R_Calf': (-0.03, 0, 0),
+                             'SKEL_L_UpperArm': (-0.04, 0, 0), 'SKEL_R_UpperArm': (0.04, 0, 0)}}
+    NUDGE = NUDGES.get(MODEL, {})
+    for gta_name, pmx_bone in representatives.items():
+        eb = target.data.edit_bones.get(gta_name)
+        if eb is None:
+            continue
+        new_head = target.matrix_world.inverted() @ \
+            (source.matrix_world @ pmx_bone.head_local + offset)
+        new_head += Vector(NUDGE.get(gta_name, (0, 0, 0)))
+        eb.tail = new_head + (eb.tail - eb.head)
+        eb.head = new_head
+        moved += 1
+    bpy.ops.object.mode_set(mode='OBJECT')
+    # Mesh keeps PMX shape: vertices only take the global offset, no fitting.
+    source_positions = [mesh.matrix_world @ v.co + offset for v in mesh.data.vertices]
     weights = []
     vertices = []
     for vertex in mesh.data.vertices:
@@ -178,19 +292,20 @@ def retarget(mesh, source, target):
             name = mesh.vertex_groups[g.group].name
             if name in resolved:
                 grouped[resolved[name]] += g.weight
+        if not grouped:
+            # Unweighted vertex (e.g. a stray bang tuft): bind it rigidly to
+            # the nearest GTA joint instead of leaving it floating.
+            p = source_positions[vertex.index]
+            nearest = min(target.data.bones,
+                          key=lambda b: (b.head_local - p).length)
+            grouped[nearest.name] += 1.0
         influences = sorted(grouped.items(), key=lambda x: -x[1])[:4]
         total = sum(w for _, w in influences)
         if total < 1e-8:
             raise ValueError(f'Unweighted vertex {vertex.index}')
         influences = [(n, w / total) for n, w in influences]
-        pw = mesh.matrix_world @ vertex.co
-        fitted = Vector((0.0, 0.0, 0.0))
-        for n, w in influences:
-            if n in pmx_world:
-                fitted += w * (gta_world[n] + (pw + offset - pmx_world[n]))
-            else:
-                fitted += w * (pw + offset)
-        vertices.append(target.matrix_world.inverted() @ fitted)
+        pw = mesh.matrix_world @ vertex.co + offset
+        vertices.append(target.matrix_world.inverted() @ pw)
         weights.append(influences)
     mesh.parent = None
     mesh.matrix_parent_inverse.identity()
@@ -226,21 +341,30 @@ def retarget(mesh, source, target):
     (ROOT/'work/fitted_skeleton.json').write_text(json.dumps([
         {'name':b.name,'tag':b.tag,'parent':b.parent_index,'position':list(b.position),
          'rotation':list(b.rotation),'scale':list(b.scale)} for b in skeleton.bones],indent=2),encoding='utf-8')
-    # pymateria's Fragment.export_rsc is lossy (roundtrip drops ~400 bytes the
-    # model API never exposes) and the exported .yft crashes the game during
-    # ped streaming. The fitted skeleton is the stock skeleton anyway, so the
-    # byte-perfect template .yft is shipped verbatim.
-    template_skeleton = try_load_asset(ROOT/'work/template/a_f_y_hipster_02.yft').drawable.skeleton
-    assert len(template_skeleton.bones) == len(skeleton.bones)
-    for sb, fb in zip(template_skeleton.bones, skeleton.bones):
-        assert np.allclose(list(sb.position), list(fb.position), atol=1e-5), \
-            f'Fitted skeleton diverged from stock at {fb.name}; cannot ship template .yft'
-    shutil.copy2(ROOT/'work/template/a_f_y_hipster_02.yft', ROOT/'dist/stream'/(MODEL+'.yft'))
+    # Ship a .yft whose skeleton matches the fitted (rice-proportioned) rig.
+    # pymateria's Fragment.export_rsc roundtrip drops bytes the model API does
+    # not expose, so patch the stock fragment's bone positions in place and let
+    # export rewrite only what it knows -- tags, hierarchy and anim axes stay.
+    import pymateria.gta5.gen8 as pmg8
+    frag = pmg8.Fragment.import_rsc(str(ROOT/'work/template/a_f_y_hipster_02.yft')).result
+    def _walk(b):
+        yield b
+        for c in getattr(b, 'children', []) or []:
+            yield from _walk(c)
+    pm_bones = list(_walk(frag.drawable.skeleton.root_bone))
+    pm_by_name = {pb.name: pb for pb in pm_bones}
+    for fb in skeleton.bones:
+        pb = pm_by_name.get(fb.name)
+        assert pb is not None, f'fitted bone {fb.name} missing in template .yft'
+        old_w = list(pb.default_translation)
+        pb.default_translation = type(pb.default_translation)(
+            *list(fb.position), *(old_w[3:] or [0.0]))
+    pmg8.Fragment.export_rsc(frag, str(ROOT/'dist/stream'/(MODEL+'.yft')))
     return {'vertices': len(vertices), 'source_bones': len(source.data.bones),
             'target_bones': len(target.data.bones), 'mapped_joints': len(direct),
-            'max_influences': max(map(len, weights)), 'mesh_rest_max_error_m': error,
-            'skeleton_joint_max_error_m': 0.0, 'mesh_change':'fit_to_stock_skeleton',
-            'mesh_translation':list(offset)}
+            'moved_joints': moved, 'max_influences': max(map(len, weights)),
+            'mesh_rest_max_error_m': error,
+            'mesh_change': 'skeleton_fit_to_mesh', 'mesh_translation': list(offset)}
 
 
 
@@ -286,7 +410,111 @@ def main():
     template = ROOT/'work/template'
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.object.delete(use_global=False)
-    assert bpy.ops.mmd_tools.import_model(filepath=str(source), scale=0.08) == {'FINISHED'}
+    if str(source).lower().endswith('.fbx'):
+        assert bpy.ops.import_scene.fbx(filepath=str(source)) == {'FINISHED'}
+        meshes = [o for o in bpy.data.objects if o.type == 'MESH']
+        # Unity exports often split body/hair/props into separate objects.
+        if len(meshes) > 1:
+            bpy.ops.object.select_all(action='DESELECT')
+            for o in meshes:
+                o.select_set(True)
+            bpy.context.view_layer.objects.active = meshes[0]
+            bpy.ops.object.join()
+            meshes = [o for o in bpy.data.objects if o.type == 'MESH']
+        # Normalize to human height in case the FBX uses cm units.
+        zs = [(o.matrix_world @ v.co).z for o in meshes for v in o.data.vertices]
+        h = max(zs) - min(zs)
+        if h > 5 or h < 0.5:
+            s = 1.65 / max(h, 0.001)
+            for o in meshes + [o for o in bpy.data.objects if o.type == 'ARMATURE']:
+                if o.parent is None:
+                    o.matrix_world = Matrix.Scale(s, 4) @ o.matrix_world
+            bpy.context.view_layer.update()
+        # Unity FBX doesn't embed textures: bind each material to the _D PNG
+        # named in its MAT_*.json so convert_materials has a DiffuseSampler.
+        src_dir = Path(source).parent
+        import re as _re
+        for mat in bpy.data.materials:
+            if not mat or not mat.node_tree:
+                continue
+            node = mat.node_tree.nodes.get('mmd_base_tex')
+            if node is None:
+                node = mat.node_tree.nodes.new('ShaderNodeTexImage')
+                node.name = 'mmd_base_tex'
+            tex = None
+            for jf in src_dir.rglob(mat.name.split('.')[0] + '*.json'):
+                m = _re.search(r'"Name"\s*:\s*"([^"]+_D)"',
+                               jf.read_text('utf-8', 'replace'))
+                if m:
+                    tex = m.group(1)
+                    break
+            if tex is None:
+                low = mat.name.lower()
+                tex = ('CampusLead_Face_D' if any(k in low for k in ('face', 'eye', 'brow', 'mouth'))
+                       else 'CampusLead_Body_Map2_D' if 'body_2' in low
+                       else 'CampusLead_Body_Map1_D')
+            png = next(src_dir.rglob(tex + '.png'), None)
+            if png:
+                node.image = bpy.data.images.load(str(png), check_existing=True)
+        # Merge the main atlases into ONE combined 2048² image (each atlas in
+        # a 1024² quadrant) and remap the affected UVs. Downstream every
+        # component then has a single texture — no per-part UV gymnastics.
+        ATLASES = {n: (i % 2, i // 2) for i, n in enumerate(
+            ('CampusLead_Body_Map1_D', 'CampusLead_Body_Map2_D', 'CampusLead_Face_D'))}
+        used_atlases = {}
+        for mat in bpy.data.materials:
+            node = mat.node_tree.nodes.get('mmd_base_tex') if mat and mat.node_tree else None
+            stem = Path(node.image.filepath).stem if node and node.image else ''
+            if stem in ATLASES:
+                used_atlases[stem] = node
+        if used_atlases:
+            from PIL import Image as _PILImage
+            canvas = _PILImage.new('RGBA', (2048, 2048), (0, 0, 0, 255))
+            quad = {}
+            for stem, node in used_atlases.items():
+                img = _PILImage.open(node.image.filepath).convert('RGBA').resize((1024, 1024))
+                qx, qy = ATLASES[stem]
+                canvas.paste(img, (qx * 1024, qy * 1024))
+                # PIL pastes top-left-origin; Blender UV v is bottom-up and
+                # gets flipped to DDS v-down on export — mirror the row.
+                quad[stem] = (qx * 0.5, (1 - qy) * 0.5)
+            merged_path = ROOT / 'work' / 'campuslead_merged_d.png'
+            merged_path.parent.mkdir(parents=True, exist_ok=True)
+            canvas.save(merged_path)
+            merged_img = bpy.data.images.load(str(merged_path), check_existing=True)
+            uv = meshes[0].data.uv_layers[0]
+            # Hair-weighted verts: bangs hang below the head-box, so spatial
+            # tests miss them — a vertex driven by a *Hair* bone is the
+            # reliable signal.
+            hair_groups = {g.index for g in meshes[0].vertex_groups
+                           if 'hair' in g.name.lower()}
+            hair_verts = {v.index for v in meshes[0].data.vertices
+                          if any(g.group in hair_groups for g in v.groups)}
+            for mat_i, mat in enumerate(meshes[0].data.materials):
+                node = mat.node_tree.nodes.get('mmd_base_tex') if mat and mat.node_tree else None
+                stem = Path(node.image.filepath).stem if node and node.image else ''
+                if stem not in quad:
+                    continue
+                ox, oy = quad[stem]
+                m1 = quad.get('CampusLead_Body_Map1_D')
+                for p in meshes[0].data.polygons:
+                    if p.material_index != mat_i:
+                        continue
+                    # Faces authored against Map1's hair area can hang on the
+                    # Body_2 (Map2) slot — remap them to the Map1 quadrant or
+                    # the bangs sample clothing pixels.
+                    if (m1 and stem == 'CampusLead_Body_Map2_D'
+                            and all(v in hair_verts for v in p.vertices)):
+                        ox2, oy2 = m1
+                    else:
+                        ox2, oy2 = ox, oy
+                    for li in p.loop_indices:
+                        c = uv.data[li].uv
+                        c.x = ox2 + c.x * 0.5
+                        c.y = oy2 + c.y * 0.5
+                node.image = merged_img
+    else:
+        assert bpy.ops.mmd_tools.import_model(filepath=str(source), scale=0.08) == {'FINISHED'}
     mesh = max((o for o in bpy.data.objects if o.type == 'MESH'), key=lambda o: len(o.data.vertices))
     arm = mesh.find_armature()
     assert arm is not None
@@ -356,9 +584,267 @@ def main():
         rebuilt.append(arm_obj)
     upper = rebuilt
     drawables = stubs + upper
+    # Split the mesh into GTA component parts. The .ymt picks one drawable per
+    # component and applies that component's texture -- a whole-body mesh in
+    # every slot renders four copies of the body and the .ymt's texture index
+    # then paints one texture across all of it.
+    import bmesh
+    vg_names = [g.name for g in mesh.vertex_groups]
+    LOWER = ('thigh', 'calf', 'foot', 'toe', 'pelvis', 'root')
+
+    def dominant(v):
+        if not v.groups:
+            return ''
+        g = max(v.groups, key=lambda g: g.weight)
+        return vg_names[g.group].lower()
+
+    def diffuse_stem(mat):
+        node = mat.node_tree.nodes.get('DiffuseSampler') if mat and mat.node_tree else None
+        img = getattr(node, 'image', None)
+        if not img:
+            return ''
+        return Path(img.filepath_raw or img.filepath or img.name).stem.lower()
+
+    HEADBONES = ('head', 'neck')
+    HAIR_WORDS = ('hair', '髪', '毛', '前髪', '横髪', '後髪', 'ツインテ', 'twin',
+                  '发', 'hl')
+    HEAD_WORDS = ('颜', '面', '眼', '眉', '睫', '目', '口', '舌', '唇', '脸',
+                  'face', 'eye', 'mayu', 'mouth', 'tooth')
+    LOWR_WORDS = ('腿', '足', '膝', '脚', '靴', '袜', 'leg', 'foot', 'shoe', 'sock')
+    lower_flags = [any(m in dominant(v) for m in LOWER) for v in mesh.data.vertices]
+    head_flags = [any(m in dominant(v) for m in HEADBONES) for v in mesh.data.vertices]
+    hair_flags = ['hair' in dominant(v) or '髪' in dominant(v)
+                  for v in mesh.data.vertices]
+    face_part = []
+    for poly in mesh.data.polygons:
+        mat = mesh.data.materials[poly.material_index] \
+            if poly.material_index < len(mesh.data.materials) else None
+        stem = diffuse_stem(mat)
+        mname = (mat.name if mat else '').lower()
+        part = None
+        if 'hair' in stem or any(w in mname for w in HAIR_WORDS):
+            part = 'hair'
+        elif 'face' in stem or 'eye' in stem or 'head' in stem \
+                or any(w in mname for w in HEAD_WORDS):
+            part = 'head'
+        elif any(w in mname for w in LOWR_WORDS):
+            part = 'lowr'
+        else:
+            lowers = sum(1 for vi in poly.vertices if lower_flags[vi])
+            heads = sum(1 for vi in poly.vertices if head_flags[vi])
+            hairs = sum(1 for vi in poly.vertices if hair_flags[vi])
+            if hairs * 2 > len(poly.vertices):
+                part = 'hair'
+            elif lowers * 2 > len(poly.vertices):
+                part = 'lowr'
+            elif heads * 2 > len(poly.vertices):
+                part = 'head'
+            else:
+                part = 'uppr'
+        face_part.append(part)
+
+    # Every component renders with a single .ymt-picked diffuse, so detail
+    # materials (eyes='4', tail='3', etc.) can never bind their own texture.
+    # Remap each detail material's UVs into a reserved strip of the component
+    # texture and record the rect -> build_ytd composites the detail texture
+    # into that strip.
+    RECT_SLOTS = [(0.90, 0.00, 0.99, 0.24), (0.90, 0.25, 0.99, 0.49),
+                  (0.90, 0.50, 0.99, 0.74), (0.90, 0.75, 0.99, 0.99)]
+    part_uv_rects = {}
+    part_meshes = {}
+    for part in ('head', 'hair', 'uppr', 'lowr'):
+        data = mesh.data.copy()
+        bm = bmesh.new()
+        bm.from_mesh(data)
+        to_del = [f for f in bm.faces if face_part[f.index] != part
+                or 'hairshadow' in data.materials[f.material_index].name.lower()]
+        bmesh.ops.delete(bm, geom=to_del, context='FACES')
+        bm.to_mesh(data)
+        bm.free()
+        counts = {}
+        for p in data.polygons:
+            counts[p.material_index] = counts.get(p.material_index, 0) + 1
+        # The part's dominant material keeps full-atlas UVs; details are
+        # squeezed into strips. Face-area parts must let the semantic
+        # material win even when neck/skin faces outnumber it, or the face
+        # atlas gets crushed into a 46px strip.
+        PART_FIRST = {'head': ('face', '面', '颜')}
+        stems_by_i = {i: diffuse_stem(m) for i, m in enumerate(data.materials)
+                      if counts.get(i)}
+        dom_i = next((i for kw in PART_FIRST.get(part, ())
+                      for i, st in stems_by_i.items() if kw in st),
+                     (max(counts, key=counts.get) if counts else -1))
+        dom_stem = stems_by_i.get(dom_i, '') if dom_i >= 0 else ''
+        detail_mats = []
+        for i, m in enumerate(data.materials):
+            st = diffuse_stem(m)
+            if i != dom_i and st and st != dom_stem and counts.get(i):
+                detail_mats.append((i, st))
+        rects = {}
+        detail_stems = [st for _, st in detail_mats]
+        # Atlases are pre-merged into one combined image at convert time —
+        # no per-part UV remapping needed.
+        if False and detail_mats:
+            uv = data.uv_layers[0]
+            for mi, (mat_i, st) in enumerate(detail_mats):
+                u0, v0, u1, v1 = RECT_SLOTS[min(mi, len(RECT_SLOTS) - 1)]
+                rects[st] = [u0, v0, u1, v1]
+                us, vs = [], []
+                for p in data.polygons:
+                    if p.material_index != mat_i:
+                        continue
+                    for li in p.loop_indices:
+                        us.append(uv.data[li].uv.x)
+                        vs.append(uv.data[li].uv.y)
+                if not us:
+                    continue
+                su = (u1 - u0) / max(1e-6, max(us) - min(us))
+                sv = (v1 - v0) / max(1e-6, max(vs) - min(vs))
+                for p in data.polygons:
+                    if p.material_index != mat_i:
+                        continue
+                    for li in p.loop_indices:
+                        c = uv.data[li].uv
+                        c.x = u0 + (c.x - min(us)) * su
+                        c.y = v0 + (c.y - min(vs)) * sv
+        part_uv_rects[part] = {'dominant': dom_stem, 'rects': rects,
+                               'details': detail_stems}
+        if len(data.polygons) == 0:
+            # An empty slot still gets picked by the .ymt -- give it a
+            # degenerate triangle (with full vertex format) rather than an
+            # empty drawable.
+            data.clear_geometry()
+            data.from_pydata([(0, 0, 0)] * 3, [], [(0, 1, 2)])
+            if not data.uv_layers:
+                data.uv_layers.new(name='UVMap 0')
+            for cname, ccol in (('Color 1', (1, 1, 1, 1)), ('Color 2', (0, 0, 0, 1))):
+                attr = data.color_attributes.get(cname) or data.color_attributes.new(
+                    name=cname, type='BYTE_COLOR', domain='CORNER')
+                for value in attr.data:
+                    value.color = ccol
+        part_meshes[part] = data
+    (ROOT / 'work/part_uv_rects.json').write_text(
+        json.dumps(part_uv_rects, indent=2), encoding='utf-8')
+    print('PARTS', {p: len(d.polygons) for p, d in part_meshes.items()})
+
+    # --- tail cloth physics -------------------------------------------------
+    # The tail (material stem '3') becomes a CHARACTER_CLOTH_MESH physics mesh:
+    # root verts pinned near the head joint, the rest simulated with verlet
+    # edges, collision capsules on the thighs. The rendered drawable verts get
+    # the CLOTH vertex group + ped cloth shader so the sim drives them.
+    from Sollumz.ydr.cloth import ClothAttr
+    tail_mi = next((i for i, m in enumerate(mesh.data.materials)
+                    if diffuse_stem(m) == '3'), -1)
+    tail_part = None
+    tail_cloth_data = None
+    tail_groups = None
+    pin_verts = set()
+    if tail_mi >= 0:
+        tail_part = next((face_part[p.index] for p in mesh.data.polygons
+                          if p.material_index == tail_mi), None)
+        cdata = mesh.data.copy()
+        bm = bmesh.new()
+        bm.from_mesh(cdata)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces
+                                   if f.material_index != tail_mi],
+                         context='FACES')
+        bm.to_mesh(cdata)
+        bm.free()
+        cdata.materials.clear()
+        if len(cdata.vertices) > 254:
+            # cloth cap is 254 verts; collapse the densest area by merging
+            # verts under a small threshold until it fits.
+            while len(cdata.vertices) > 254:
+                before = len(cdata.vertices)
+                bm = bmesh.new()
+                bm.from_mesh(cdata)
+                bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.004)
+                bm.to_mesh(cdata)
+                bm.free()
+                if len(cdata.vertices) >= before:
+                    break
+        tail_cloth_data = cdata
+        # copy the SKEL skin weights so the cloth binds to bones
+        tail_groups = {}
+        for v in mesh.data.vertices:
+            for g in v.groups:
+                nm = mesh.vertex_groups[g.group].name
+                if nm.startswith('SKEL_') and g.weight > 0.05:
+                    if v.index < len(cdata.vertices):
+                        tail_groups.setdefault(nm, []).append((v.index, g.weight))
+        # Ped cloth shader so the game drives the tail verts from the sim.
+        tail_mat = mesh.data.materials[tail_mi]
+        if tail_mat is not None and hasattr(tail_mat, 'shader_properties'):
+            tail_mat.shader_properties.filename = \
+                'ped_hair_cutout_alpha_cloth.sps'
+        head_world = (target.matrix_world @
+                      target.data.bones['SKEL_Head'].matrix_local).translation
+        arm_inv = target.matrix_world.inverted()
+        by_head = sorted(range(len(cdata.vertices)),
+                         key=lambda vi: (arm_inv @ head_world - cdata.vertices[vi].co).length)
+        pin_verts = set(by_head[:max(3, len(by_head) // 8)])
+        pin_attr = cdata.attributes.new(ClothAttr.PINNED, 'INT', 'POINT')
+        w_attr = cdata.attributes.new(ClothAttr.VERTEX_WEIGHT, 'FLOAT', 'POINT')
+        for vi in range(len(cdata.vertices)):
+            pin_attr.data[vi].value = 1 if vi in pin_verts else 0
+            w_attr.data[vi].value = 0.0025
+    print('TAIL', tail_part, 'verts', len(tail_cloth_data.vertices)
+          if tail_cloth_data else 0, 'pinned', len(pin_verts))
+
+    # The .ymt overrides the first N shader slots per component with a
+    # convention-built name ({part}_diff_{idx}_{letter}_{variant}) that the
+    # .ytd maps to rice data. Shaders past N keep their own names and resolve
+    # their own rice textures -- so eye/detail materials must sit past the
+    # covered indices. Order materials: dominant first, detail/eye last.
+    # Slots are matched by hash: imported template drawables are anonymous
+    # 'hash_XXXX' names, not 'head_000_r' strings.
+    HASH_PART = {
+        name_to_hash('hash_976fbf04'): 'head', name_to_hash('hash_a1286be2'): 'head',
+        name_to_hash('hash_e439ca4f'): 'hair', name_to_hash('hash_ac5ffc0c'): 'hair',
+        name_to_hash('hash_57aff7fb'): 'uppr', name_to_hash('hash_2a94b00e'): 'uppr',
+        name_to_hash('hash_0739fe07'): 'lowr', name_to_hash('hash_ad5b91cf'): 'lowr'}
     for drawable in upper:
         model = mesh.copy()
-        model.data = mesh.data.copy()
+        # Strip Blender's '.NNN' duplicate-name suffix before hashing.
+        h = name_to_hash(drawable.name.split('.')[0])
+        part = HASH_PART.get(h, 'uppr')
+        part_data = part_meshes.get(part) or part_meshes['uppr']
+        model.data = part_data.copy()
+        if len(part_data.polygons) <= 1:
+            group = model.vertex_groups.get('SKEL_Pelvis') \
+                or model.vertex_groups.new(name='SKEL_Pelvis')
+            group.add([0, 1, 2], 1, 'REPLACE')
+        counts = {}
+        for p in model.data.polygons:
+            counts[p.material_index] = counts.get(p.material_index, 0) + 1
+        mats = list(model.data.materials)
+        ordered = sorted(range(len(mats)), key=lambda i: -counts.get(i, 0))
+        dom = ordered[0]
+        rest = ordered[1:]
+        order = [dom]
+        # The .ymt overrides the first N shader slots with the component's
+        # convention texture. Pad every covered slot with a duplicate of the
+        # dominant material so ALL real detail materials (eyes='4', tail='3',
+        # eyebrows) sit past the override zone and keep their own textures.
+        while len(order) < 6:
+            dup = mats[dom].copy()
+            model.data.materials.append(dup)
+            dup_i = len(model.data.materials) - 1
+            dom_faces = [p for p in model.data.polygons
+                         if p.material_index == order[-1]]
+            if dom_faces:
+                min(dom_faces, key=lambda p: p.area).material_index = dup_i
+            order.append(dup_i)
+            mats = list(model.data.materials)
+        order += rest
+        remap = {old: new for new, old in enumerate(order)}
+        for p in model.data.polygons:
+            p.material_index = remap[p.material_index]
+        reordered = [mats[i] for i in order]
+        for _ in range(len(model.data.materials)):
+            model.data.materials.pop(index=0)
+        for m in reordered:
+            model.data.materials.append(m)
         model.name = MODEL + '_model'
         bpy.context.collection.objects.link(model)
         model.parent = drawable
@@ -370,6 +856,58 @@ def main():
         for modifier in model.modifiers:
             if modifier.type == 'ARMATURE':
                 modifier.object = drawable
+        if part == tail_part and tail_cloth_data is not None:
+            # Flag the rendered tail verts as cloth-driven.
+            cloth_vg = model.vertex_groups.get('CLOTH') \
+                or model.vertex_groups.new(name='CLOTH')
+            tail_vs = sorted({vi for p in model.data.polygons
+                              if p.material_index < len(model.data.materials)
+                              and model.data.materials[p.material_index]
+                              and diffuse_stem(
+                                  model.data.materials[p.material_index]) == '3'
+                              for vi in p.vertices})
+            if tail_vs:
+                cloth_vg.add(tail_vs, 1.0, 'REPLACE')
+            # Physics mesh + thigh collision capsules under this drawable.
+            cloth = bpy.data.objects.new(MODEL + '_tail_cloth', tail_cloth_data)
+            bpy.context.collection.objects.link(cloth)
+            cloth.sollum_type = SollumType.CHARACTER_CLOTH_MESH
+            cloth.parent = drawable
+            cloth.matrix_parent_inverse.identity()
+            for gname, ws in tail_groups.items():
+                g = cloth.vertex_groups.new(name=gname)
+                for vi, w in ws:
+                    g.add([vi], w, 'REPLACE')
+            # Bigger, lazier swings: heavier cloth + stronger wind response.
+            drawable.drawable_properties.char_cloth.weight = 0.02
+            drawable.drawable_properties.char_cloth.wind_scale = 3.0
+            comp = bpy.data.objects.new(MODEL + '_tail_bounds', None)
+            bpy.context.collection.objects.link(comp)
+            comp.sollum_type = SollumType.BOUND_COMPOSITE
+            comp.parent = cloth
+            for bn in ('SKEL_L_Thigh', 'SKEL_R_Thigh'):
+                seg = 8
+                r, hl = 0.045, 0.16
+                vs, fs = [], []
+                import math
+                for y in (-hl, hl):
+                    for i in range(seg):
+                        a = 2 * math.pi * i / seg
+                        vs.append((r * math.cos(a), y, r * math.sin(a)))
+                for i in range(seg):
+                    j = (i + 1) % seg
+                    fs.append((i, j, seg + j, seg + i))
+                cdata2 = bpy.data.meshes.new('cap_' + bn)
+                cdata2.from_pydata(vs, [], fs)
+                cap = bpy.data.objects.new('cap_' + bn, cdata2)
+                bpy.context.collection.objects.link(cap)
+                cap.sollum_type = SollumType.BOUND_CAPSULE
+                cap.parent = comp
+                bone_head = target.data.bones[bn].head_local
+                cap.location = bone_head
+                cap.rotation_euler = (math.pi / 2, 0, 0)
+                from Sollumz.tools.blenderhelper import add_child_of_bone_constraint
+                add_child_of_bone_constraint(cap, target, bn)
         if drawable != upper[0]:
             model.hide_render = True
     for drawable in stubs:

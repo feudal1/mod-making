@@ -39,18 +39,23 @@ STREAM = GTM / 'dist/stream'
 GAME = Path(r'G:\SteamLibrary\steamapps\common\Grand Theft Auto V')
 GTAUTIL = GTM / 'vendor/gtautil/GTAUtil.exe'
 
-VARIANTS = {
-    'ydd':    {f'{PED}.ydd': STREAM / 'rice_buddy.ydd'},
+MODEL = 'rice_buddy'
+PREFIX = 'bis'
+
+
+def _variants():
+    return {
+    'ydd':    {f'{PED}.ydd': STREAM / f'{MODEL}.ydd'},
     'yddold': {f'{PED}.ydd': REPACK / 'work_riceydd.ydd'},
-    'yft':    {f'{PED}.yft': STREAM / 'rice_buddy.yft'},
+    'yft':    {f'{PED}.yft': STREAM / f'{MODEL}.yft'},
     'yftk':   {f'{PED}.yft': TEMPLATE / f'{PED}.yft'},
     'yddk':   {f'{PED}.ydd': TEMPLATE / f'{PED}.ydd'},
     'ytdk':   {f'{PED}.ytd': TEMPLATE / f'{PED}.ytd'},
-    'ytd':    {f'{PED}.ytd': STREAM / 'rice_buddy.ytd'},
+    'ytd':    {f'{PED}.ytd': STREAM / f'{MODEL}.ytd'},
     'ymt':    {f'{PED}.ymt': TEMPLATE / f'{PED}.ymt'},
     'stock':  {f'{PED}{e}': TEMPLATE / f'{PED}{e}'
                for e in ('.ydd', '.yft', '.ymt', '.ytd')},
-}
+    }
 
 
 def _roundtrip(src, cls):
@@ -69,7 +74,7 @@ def variant_files(variant):
         return {f'{PED}.yft': _roundtrip(TEMPLATE / f'{PED}.yft', pmg8.Fragment)}
     if variant == 'ytdrt':
         return {f'{PED}.ytd': _roundtrip(TEMPLATE / f'{PED}.ytd', pmg8.TextureDictionary)}
-    return {name: src.read_bytes() for name, src in VARIANTS[variant].items()}
+    return {name: src.read_bytes() for name, src in _variants()[variant].items()}
 
 
 def make_rpf(files):
@@ -162,7 +167,7 @@ VARIANTS_EXTRA = ('yftrt', 'ytdrt')
 
 
 def build(variant):
-    pack = f'bis{variant}'
+    pack = f'{PREFIX}{variant}'
     ped_files = variant_files(variant)
     inner = make_rpf(ped_files)
     setup, content = pack_xml(pack)
@@ -196,9 +201,13 @@ def install(pack, dlc):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('variants', nargs='+', choices=sorted(list(VARIANTS)+list(VARIANTS_EXTRA)))
+    parser.add_argument('variants', nargs='+', choices=sorted(list(_variants())+list(VARIANTS_EXTRA)))
+    parser.add_argument('--model', default='rice_buddy')
+    parser.add_argument('--prefix', default='bis')
     parser.add_argument('--install', action='store_true')
     args = parser.parse_args()
+    global MODEL, PREFIX
+    MODEL, PREFIX = args.model, args.prefix
     running = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq GTA5.exe', '/FO', 'CSV', '/NH'],
                              capture_output=True, text=True, errors='replace')
     if args.install and 'gta5.exe' in (running.stdout or '').lower():
