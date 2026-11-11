@@ -167,21 +167,23 @@ result = "created=%d updated=%d" % (created, updated)
     return send_python_code_request(code)
 
 
-def import_pngs_and_bind_slots(tex_dir: str):
+def import_pngs_and_bind_slots(tex_dir: str, char_dir: str = "W", mesh_name: str = ""):
     """Import T_slot_XX.png into Textures, make MIs with BaseColor, bind mesh slots by name."""
     tex_dir = (tex_dir or "").replace("\\", "/")
     master_material_path = "/Game/Characters/_Shared/Materials/Master/M_CharaMaster_Cloth"
     sync_sample_content()
     ensure_asset_from_sample(master_material_path)
+    if not mesh_name:
+        mesh_name = "SK_%s_MainChar_01" % char_dir
     code = r'''
 import unreal, os, glob
 
 tex_dir = __TEX_DIR__
 report = os.path.join(tex_dir, "ue_bind.txt") if tex_dir else r"E:/mod_make/typhoea_sifu/ue_bind.txt"
 lines = []
-tex_folder = "/Game/Characters/MainChar/W/Textures"
-mat_folder = "/Game/Characters/MainChar/W/Materials"
-mesh_path = "/Game/Characters/MainChar/W/Meshes/SK_W_MainChar_01"
+tex_folder = __TEX_FOLDER__
+mat_folder = __MAT_FOLDER__
+mesh_path = __MESH_PATH__
 master = unreal.EditorAssetLibrary.load_asset("/Game/Characters/_Shared/Materials/Master/M_CharaMaster_Cloth")
 if not master:
     raise RuntimeError("missing master material")
@@ -280,7 +282,13 @@ except Exception:
     pass
 result = text
 '''
-    code = code.replace("__TEX_DIR__", repr(tex_dir))
+    code = (code.replace("__TEX_DIR__", repr(tex_dir))
+                .replace("__TEX_FOLDER__",
+                         repr("/Game/Characters/MainChar/%s/Textures" % char_dir))
+                .replace("__MAT_FOLDER__",
+                         repr("/Game/Characters/MainChar/%s/Materials" % char_dir))
+                .replace("__MESH_PATH__",
+                         repr("/Game/Characters/MainChar/%s/Meshes/%s" % (char_dir, mesh_name))))
     return send_python_code_request(code)
 
 

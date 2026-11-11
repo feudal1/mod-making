@@ -5,9 +5,16 @@ import os
 
 from .ue_api import send_python_code_request
 
-def send_fbx_import_request(fbx_path: str = "", host="localhost", port=8070):
+def send_fbx_import_request(fbx_path: str = "", host="localhost", port=8070,
+                            char_dir: str = "W", mesh_name: str = "",
+                            bind_base_skeleton: bool = False):
     """
     发送FBX导入请求到服务器
+
+    char_dir: MainChar 下的性别目录（"W" 或 "M"）。
+    mesh_name: 导入后在 Meshes 下加载的骨骼网格名，默认 SK_<char>_MainChar_01。
+    bind_base_skeleton: 导入时直接绑 /Game/Characters/Skeleton/Base_skeleton
+        （男性档用，避免再产生一份 skeleton 资产走删除+改名流程）。
     """
     if not fbx_path:
         import tkinter as tk
@@ -26,6 +33,9 @@ def send_fbx_import_request(fbx_path: str = "", host="localhost", port=8070):
 
     fbx_path = fbx_path.replace("\\", "/")
     report_path = os.path.splitext(fbx_path)[0] + "_ue_import.txt"
+    dest_path = "/Game/Characters/MainChar/%s/Meshes" % char_dir
+    if not mesh_name:
+        mesh_name = "SK_%s_MainChar_01" % char_dir
 
     code = r"""
 import unreal
@@ -39,7 +49,8 @@ if not hasattr(unreal, "EditorAssetLibrary"):
 
 fbx_path = __FBX_PATH__
 report_path = __REPORT_PATH__
-destination_path = "/Game/Characters/MainChar/W/Meshes"
+mesh_name = __MESH_NAME__
+destination_path = __DEST_PATH__
 lines = []
 
 part = ""
@@ -114,6 +125,15 @@ else:
     except Exception as err:
         lines.append("贴图搜索项失败: %s" % err)
 
+    if __BIND_SKELETON__:
+        base_skel = unreal.EditorAssetLibrary.load_asset(
+            "/Game/Characters/Skeleton/Base_skeleton")
+        if base_skel:
+            options.set_editor_property("skeleton", base_skel)
+            lines.append("绑定现有骨架: Base_skeleton")
+        else:
+            lines.append("警告: Base_skeleton 不存在，导入将自带骨架")
+
     import_task.set_editor_property("options", options)
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([import_task])
 
@@ -126,7 +146,7 @@ else:
     for p in imported:
         lines.append("  " + str(p))
 
-    mesh = unreal.EditorAssetLibrary.load_asset(destination_path + "/SK_W_MainChar_01")
+    mesh = unreal.EditorAssetLibrary.load_asset(destination_path + "/" + mesh_name)
     if mesh is None and imported:
         for p in imported:
             obj = unreal.EditorAssetLibrary.load_asset(p)
@@ -163,7 +183,11 @@ else:
 
 result
 """
-    code = code.replace("__FBX_PATH__", repr(fbx_path)).replace("__REPORT_PATH__", repr(report_path))
+    code = (code.replace("__FBX_PATH__", repr(fbx_path))
+                .replace("__REPORT_PATH__", repr(report_path))
+                .replace("__MESH_NAME__", repr(mesh_name))
+                .replace("__DEST_PATH__", repr(dest_path))
+                .replace("__BIND_SKELETON__", repr(bind_base_skeleton)))
     return send_python_code_request(code, port)
 
 

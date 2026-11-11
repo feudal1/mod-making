@@ -14,10 +14,12 @@ from .ue_api import send_python_code_request
 
 
 
-def move_and_rename_skeleton():
+def move_and_rename_skeleton(mesh_folder: str = "/Game/Characters/MainChar/W/Meshes"):
     """
     将meshes文件夹中的Skeleton资产移动到指定目标文件夹并重命名
-    
+
+    mesh_folder: 导入产物所在目录（W=MainChar/W/Meshes，M=MainChar/M/Meshes）
+
     Returns:
         dict: API响应结果
     """
@@ -26,7 +28,7 @@ import unreal
 
 # 配置路径和目标名称
 delete_folder = "/Game/Characters/Skeleton"
-mesh_folder = "/Game/Characters/MainChar/W/Meshes"
+mesh_folder = "__MESH_FOLDER__"
 target_folder = delete_folder
 target_name = "Base_skeleton"
 target_asset_path = f"{target_folder}/{target_name}"
@@ -51,7 +53,7 @@ for asset_data in skeletons_to_delete:
         deleted_count += 1
     else:
         print(f"删除失败: {asset_path}（可能被引用或锁定）")
-print(f"共删除 {deleted_count} 个Skeleton资产。")
+print(f"共删除了{deleted_count} 个Skeleton资产。")
 
 # 扫描mesh_folder的Skeleton资产并移动重命名
 print(f"开始扫描骨骼资产: {mesh_folder}")
@@ -71,13 +73,14 @@ else:
     else:
         asset_data = skeleton_assets[0]
         old_path = str(asset_data.object_path)
-        print(f"尝试重命名并移动骨骼资产:\\n{old_path} -> {target_asset_path}")
+        print(f"尝试重命名并移动骨骼资产:\n{old_path} -> {target_asset_path}")
         success = unreal.EditorAssetLibrary.rename_asset(old_path, target_asset_path)
         if success:
             print(f"成功重命名并移动Skeleton资产到：{target_asset_path}")
         else:
-            print(f"重命名或移动失败，可能资产被引用或锁定。")
+            print(f"重命名或移动骨骼资产失败，可能资产被引用或锁定。")
 '''
+    code = code.replace("__MESH_FOLDER__", mesh_folder)
     return send_python_code_request(code)
 
 
