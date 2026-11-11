@@ -73,7 +73,7 @@ else:
     else:
         asset_data = skeleton_assets[0]
         old_path = str(asset_data.object_path)
-        print(f"尝试重命名并移动骨骼资产:\n{old_path} -> {target_asset_path}")
+        print(f"尝试重命名并移动骨骼资产: {old_path} -> {target_asset_path}")
         success = unreal.EditorAssetLibrary.rename_asset(old_path, target_asset_path)
         if success:
             print(f"成功重命名并移动Skeleton资产到：{target_asset_path}")
