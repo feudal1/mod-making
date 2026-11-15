@@ -55,10 +55,11 @@ RULES = [
     ("腕捩", None, True), ("手捩", None, True), ("腕", "UpperArm", True),
     ("肩", "Shoulder", True),
     ("上半身2", "Spine_2", False), ("上半身２", "Spine_2", False),
-    ("上半身", "Spine_0", False), ("首", "Neck_0", False),
-    ("頭", "Head", False), ("下半身", "Hip", False),
+    ("上半身1", "Spine_1", False), ("上半身１", "Spine_1", False),
+    ("上半身", "Spine_0", False), ("首", "Neck_1", False),
+    ("頭", "Neck_1", False), ("下半身", "Hip", False),
     ("センター", "Hip", False), ("グルーブ", "Hip", False),
-    ("腰", "Hip", False), ("足", "Thigh", True), ("髪", "Head", False),
+    ("腰", "Hip", False), ("足", "Thigh", True), ("髪", "Neck_1", False),
 ]
 IGNORE = {"mmd_edge_scale", "mmd_vertex_order"}
 
@@ -73,7 +74,7 @@ def match_bone(name):
     low = name.lower()
     side = side_of(name)
     if "hair" in low or "髪" in name:
-        return "Head"
+        return "Neck_1"
     if "sleeve" in low or "肩C" in name or "肩Ｃ" in name:
         return (side or "L_") + "UpperArm"
     if "wing" in low:
