@@ -580,10 +580,13 @@ for v in char.data.vertices:
     if p.z > 0.16:
         continue
     domn = dominant_name(v)
-    if "Thigh" not in domn and "Shin" not in domn:
-        continue
     side = "L_" if domn.startswith("L_") else "R_" if domn.startswith("R_") else ""
     if not side:
+        continue
+    is_leg = "Thigh" in domn or "Shin" in domn
+    # 鞋底前掌（y<0）主导是 Foot/Toe 但仍挂小腿混合权重的顶点也要收干净
+    is_sole = p.y < 0.0 and ("Foot" in domn or "Toe" in domn)
+    if not is_leg and not is_sole:
         continue
     foot, toe = side + "Foot", side + "Toe"
     set_only(v, foot)

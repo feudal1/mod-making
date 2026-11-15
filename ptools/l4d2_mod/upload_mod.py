@@ -19,6 +19,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 from datetime import date
 from ftplib import FTP
 from pathlib import Path
@@ -52,10 +53,24 @@ def ftp_mkdirs(ftp: FTP, remote_dir: str) -> None:
                 pass  # 并发或已存在
 
 
-def upload(ftp: FTP, local: Path, remote: str) -> None:
-    ftp_mkdirs(ftp, remote.rsplit("/", 1)[0])
-    with local.open("rb") as fh:
-        ftp.storbinary(f"STOR {remote}", fh, blocksize=512 * 1024)
+def upload(ftp: FTP, local: Path, remote: str) -> FTP:
+    for attempt in range(6):
+        try:
+            ftp_mkdirs(ftp, remote.rsplit("/", 1)[0])
+            with local.open("rb") as fh:
+                ftp.storbinary(f"STOR {remote}", fh, blocksize=512 * 1024)
+            return ftp
+        except Exception as e:
+            print(f"upload {remote} attempt {attempt + 1} failed: {e}", flush=True)
+            if attempt == 5:
+                raise
+            time.sleep(3)
+            try:
+                ftp.quit()
+            except Exception:
+                pass
+            ftp = ftp_connect()
+    return ftp
 
 
 def main() -> None:
@@ -72,7 +87,7 @@ def main() -> None:
     try:
         if args.init:
             for name in ("index.php", "dl.php"):
-                upload(ftp, MODSITE / name, f"{SITE_DIR}/{name}")
+                ftp = upload(ftp, MODSITE / name, f"{SITE_DIR}/{name}")
                 print(f"shell {name} ok")
 
         if not args.file:
@@ -101,7 +116,16 @@ def main() -> None:
                 print(f"split into {count} parts")
 
             for part in parts:
-                upload(ftp, part, f"{SITE_DIR}/files/{mod_id}/{part.name}")
+                if src.stat().st_size > PART_BYTES:
+                    remote_name = f"{SITE_DIR}/files/{mod_id}/{part.name}"
+                    try:
+                        existing = ftp.size(remote_name)
+                    except Exception:
+                        existing = None
+                    if existing == part.stat().st_size:
+                        print(f"skip {part.name} (already on server)")
+                        continue
+                ftp = upload(ftp, part, f"{SITE_DIR}/files/{mod_id}/{part.name}")
                 print(f"uploaded {part.name}")
 
         meta = {
@@ -114,11 +138,14 @@ def main() -> None:
         }
         local_meta = src.with_name("mod.json")
         local_meta.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-        upload(ftp, local_meta, f"{SITE_DIR}/files/{mod_id}/mod.json")
+        ftp = upload(ftp, local_meta, f"{SITE_DIR}/files/{mod_id}/mod.json")
         local_meta.unlink()
         print(f"uploaded mod.json (sha256 {sha256[:16]}…)")
     finally:
-        ftp.quit()
+        try:
+            ftp.quit()
+        except Exception:
+            pass
 
     print(f"列表页: {SITE_URL}/")
     print(f"下载:   {SITE_URL}/dl.php?m={mod_id}")
