@@ -809,6 +809,9 @@ for i, obj in enumerate(parts):
     else:
         name = "metal2"
         print("UNMAPPED", src_name, base)
+    if name == "DROP":
+        print("DROP", src_name, len(obj.data.vertices))
+        continue
     mat = bpy.data.materials.new(name)
     obj.data.materials.clear()
     obj.data.materials.append(mat)
