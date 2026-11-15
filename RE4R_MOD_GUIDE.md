@@ -56,6 +56,8 @@ blender --background --python ptools/re4r_mod/build_retarget.py
 
 mdf 顺序：`body, metal2, hei, dress2, jin, yifu`。着色器 `_Chainsaw/MasterMaterial/Master/Env_Default_Emissive.mmtr`。物体名 `Group_0_Sub_0__body` 到 `Sub_5__yifu`。
 
+槽位映射两种走法：manifest 只给 `{name, png}` 时按贴图文件名启发式（菲谢尔那套）；给 `{mat, slot, tile}` 时按 PMX 材质名映射，`tile` 是 2048 图集里的归一化 `[x,y,w,h]`，UV 会重映射进 tile。莉莉用后者：`E:\mod_make\RE4_Lili\run\pack_atlas.py`（PIL shelf 打包）从 17 张贴图打出 6 张图集 + `layout.json`（当 build 的 manifest）+ `manifest_tex.json`（喂 convert_tex.py）。17 张贴图多于 6 槽时必须合并图集，材质名以 PMX 日文本名为准（英文名常为空白）。
+
 ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM）。2048 带 mip 的 ALBD 是 5595624 字节。平坦法线或黑自发光是 8600 字节。身体发绿时换平坦 NRRC，不要重写 mdf。
 
 有独立眼睛图（`瞳.png`、`目光.png` 等）才做 metal2 图集。没有这些图的模型不要把脸或头发塞进眼睛槽。`白目`、`星目` 留在脸贴图上。`spa`、`sph`、`bmp` 丢掉。

@@ -684,9 +684,14 @@ render_pose(PNG.replace(".png", "_foot.png"), [
 
 with open(MANIFEST, encoding="utf-8") as f:
     manifest = json.load(f)
-png_to_name = {e["png"]: e["name"] for e in manifest if e.get("png")}
-none_names = [e["name"] for e in manifest if not e.get("png")]
+png_to_name = {e["png"]: e["name"] for e in manifest if e.get("png") and e.get("name")}
+none_names = [e["name"] for e in manifest if not e.get("png") and e.get("name")]
 none_i = 0
+# manifest 里带 mat/slot/tile 条目时走按材质名映射：mat -> (槽名, 图集 tile[x,y,w,h])。
+MAT_SLOT = {}
+for e in manifest:
+    if e.get("mat") and e.get("slot"):
+        MAT_SLOT[e["mat"]] = (e["slot"], e.get("tile"))
 
 def albedo_of(mat):
     if not mat or not mat.use_nodes:
@@ -755,7 +760,13 @@ for i, obj in enumerate(parts):
     png = albedo_of(src_mat)
     base = os.path.basename(png)
     src_name = src_mat["src_name"] if src_mat and "src_name" in src_mat.keys() else ""
-    if is_helper_map(png) and base.lower() not in EYE_TILE:
+    mapped = src_name in MAT_SLOT
+    if not mapped and src_name:
+        base_name = __import__("re").sub(r"\.\d+$", "", src_name)
+        if base_name in MAT_SLOT:
+            src_name = base_name
+            mapped = True
+    if not mapped and is_helper_map(png) and base.lower() not in EYE_TILE:
         print("SKIP_MAP", os.path.basename(png), len(obj.data.vertices))
         continue
     vs = obj.data.vertices
@@ -766,7 +777,15 @@ for i, obj in enumerate(parts):
         print("SKIP_DUP", n)
         continue
     seen_sig.add(sig)
-    if src_name.startswith("裙"):
+    if mapped:
+        name, tile = MAT_SLOT[src_name]
+        uv = obj.data.uv_layers.active
+        if uv and tile:
+            u0, v0, tw, th = tile
+            for el in uv.data:
+                el.uv.x = u0 + el.uv.x * tw
+                el.uv.y = v0 + el.uv.y * th
+    elif src_name.startswith("裙"):
         name = "dress2"
     elif base == "体.png":
         name = "body"
@@ -789,6 +808,7 @@ for i, obj in enumerate(parts):
         eye_srcs[base.lower()] = png
     else:
         name = "metal2"
+        print("UNMAPPED", src_name, base)
     mat = bpy.data.materials.new(name)
     obj.data.materials.clear()
     obj.data.materials.append(mat)
