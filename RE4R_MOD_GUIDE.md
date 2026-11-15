@@ -23,7 +23,7 @@ blender --background --python ptools/re4r_mod/build_retarget.py
 - 不要重写 mdf。可用的是黄昏江湖那份 14192 字节。少一个材质名，整个人发灰。
 - 不要打未加密 pak。游戏不读。
 - 不要只换一套服装。四个 `*_00` 一起换。
-- 不要把夕的头发装进 `cha000_20`、`cha003_20`。头发槽保持已经收起来的空壳。
+- 不要把夕的头发装进 `cha000_20`、`cha003_20`。那是头发物理资产槽（黄昏江湖原版=头+物理发），要放只能放当前角色自己的头发，见下面「头发物理」。
 - 不要在 `re4` 还开着时盖 loose 文件。
 - 导出前 `arm.scale` 必须是 1。网格骨架和 `cha000.skeleton.5` 不一致时，游戏会把人再拉长。
 - 不要只缩网格、不缩外部骨架。`fit_to_skeleton` 先贴到里昂身高，`shrink_applied` 再用同一个倍数把顶点和骨架一起缩回去。
@@ -78,3 +78,26 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
 | 整个人发灰 | 六个材质名没齐 |
 | 身体发绿 | 换平坦 NRRC |
 | 改了文件游戏没变 | `re4` 没完全退出，或 loose 加载没开 |
+
+## 头发物理（chaXXX_20 + .chain.53）
+
+黄昏江湖把「头+物理发」放在 `cha000_20`/`cha003_20` 网格里：网格自带 180 骨架
+（身体骨 + ~110 根 `Hair_*/Ahoge/Earring_*` 发链骨，全部挂在 Head 下），
+`*_20.chain.53` 按骨名驱动发链骨摆动；`AppSystem\Character\ch0a0z0\Costume\cha003_20.pfb.17`
+是把网格+mdf+chain 组装起来的 prefab。`_00` 网格本身是无头身体（zmax≈1.5）。
+只做 `_00` 换皮时 `_20` 保持原样也行（小一号的黄昏江湖头藏在动漫大头里看不见），
+要给新角色做物理发才动它，参考 `E:\mod_make\RE4_Lili\run\build_hair20.py`：
+
+- 从已导出的 `_00` 抽 hei(发)子网格（只含 MI_Hair1/MI_Bangs1），按 UV u<0.5 拆刘海/长发，
+  tile 是 `[u0,v0,w,h]` 半幅可逆解回原始 UV。
+- `_20` 骨架先按 SHRINK_K 同比例缩（Head 与游戏 Head 同位），发顶点按最近链段投影绑权，
+  链根前 ~22% 混 Head 保持头皮刚性，刘海全绑 Head，end 骨只是折线末端不绑。
+- 长发超过黄昏江湖链长的先把链整体拉长再绑（顶点分布 90 分位定倍率，cap 0.85~2.2）。
+- 发壳沿法线外推 ~2.5mm 罩住 `_00` 里仍保留的刚发，免 z-fight；`_00` 不用改。
+- `_20` mdf 材质名：`hair`/`hair2`/`face`/`eye`/`body`/`metal2`/`yifu`，只交 hair+hair2
+  子网格也行；hair_ALBD/hair2_ALBD 用角色发贴图转，EMI 用平黑（body_EMI 同款），
+  别留黄昏江湖的 5.5MB 发光贴图会染色。
+- 安装：`_20` 网格 → cha000/cha003 两个 20 槽；`.chain.53`（cha000_00/cha000_20/cha002_00
+  在 cha0 根，cha003_* 在 cha003 子目录）+ `cha003_20.pfb.17` 一起装。
+- Blender 探针摆姿势前必须 `pose_bone.rotation_mode = "XYZ"`，否则 QUATERNION 模式下
+  写 rotation_euler 不生效，会误以为权重没绑上。
