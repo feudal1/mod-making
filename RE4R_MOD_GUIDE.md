@@ -102,6 +102,10 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
 - 头部蒙皮分两骨：游戏转头/视线动画驱动 **Head**，Neck_1 只管颈部姿态。
   脸/眼必须绑 Head，头巾头饰按高度切（z>1.44→Head、1.40~1.44 半混），颈皮留
   Neck_1——全绑 Neck_1 会"头发动了脸不动"（v6 修复，build_retarget 已固化）。
+- 头巾/面纱类布料别留在 `_00`：物理发会穿透它。把 dress2 Alpha tile 里
+  连通且 z>1.4 的布片抽进 `_20`，顶点绑最近发链（离链 >10cm 的下摆绑 Spine），
+  `_00` 同布片删除；放 `_20` 的 face 槽（`_00` 无 face 材质，face_ALBD 写
+  头巾图不冲突）。build_hair20.py + drop_veil.py 已实现。
   头发只留 `_20` 物理层。抽发源是重建前保存的带发 `_00` 副本
   （如 `cha000_00_hair_src.mesh`），build_hair20.py 的 MESH00 指向它。
 - 重建的发子网格要 `mesh.normals_make_consistent(inside=False)` 统一法线朝外，
