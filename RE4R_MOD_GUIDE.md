@@ -113,9 +113,17 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
   - `.chain.53` 按 **terminate 骨名（UTF-16 字符串+murmur 哈希）** 识别链，
     从末骨沿父链数 nodeCount 节。捐赠 `cha000_00.chain.53` 驱动
     `Tail`(16节,hip锚) + `Breast_L/R`(2节) 三组；骨不在骨架=死链。
+  - **解链走外部 `cha000.skeleton.5`，不是网格内嵌骨架**：物理骨只加进网格
+    armature 照样是死链（v10~v14 裙/袖全没动过就这原因）。skeleton.5 也要
+    补同名 BoneEntry（readFBXSkel/writeFBXSkel 追加，parentIndex 指向父骨
+    index，局部变换用 -90°X 骨架空间，同 seated_locals 约定）。验证法：
+    dump 游戏目录 skeleton.5 数骨，和 mesh armature 对名字。
   - 激活死链：在网格骨架里按**原名（含 .001 后缀！）** 补骨链即可，chain 文件
     不用改。里昂网格本有 `Breast_L_end`（无 .001，乳摇用），袖子链要另建
     `Breast_L_00.001→Breast_L_end.001` 挂 `L_Hand`（R 镜像）才对得上文件。
+    摆幅不明显别加骨——改 chain.53 里该组的 `settingID` 换参数预设即可
+    （id=13 乳摇 hardness 0.6 微幅；id=8 弹簧布料明显摆动；writeREChain
+    前 Header 的 count 字段要手动同步 list 长度，padding2 转 int）。
   - 袖片**按连通块选**别按位置切：只收跨过 |x|>0.55 且 ≥100 顶点的大袖片，
     小块手/腕/指装饰会误绑变形（v10 踩过，还原时 t=1 顶点已无原权重，
     需兜底绑回手骨）；**物理边界要在指尖以外**：|x|≤0.54 的袖段包着手腕
