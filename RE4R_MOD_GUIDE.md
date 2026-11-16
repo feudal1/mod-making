@@ -133,6 +133,13 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
   （如 `cha000_00_hair_src.mesh`），build_hair20.py 的 MESH00 指向它。
 - 重建的发子网格要 `mesh.normals_make_consistent(inside=False)` 统一法线朝外，
   from_pydata 重建的绕序不一致会导致游戏内大片发暗。
+- **武器挂点 = `L_Palm`/`R_Palm` 骨**：原版里昂手指全绑 Palm（3251 顶点），
+  枪按 Palm 局部偏移挂载；retarget 出的新角色 Palm 常是 0 顶点空骨且位置
+  不在掌心（莉莉在指尖外 9cm → 枪悬手背）。修法：以原版里昂手部顶点云在
+  R_Palm 局部空间的分布为参照，把新角色 Palm 的 rest 移到同款骨-手几何
+  （PCA 帧对齐，~9cm 平移 + ~15° 旋转），网格嵌骨架和 cha000.skeleton.5
+  都要同步改（readFBXSkel/writeFBXSkel 只动 Palm 两条 entry）。
+  fix_palm.py 已实现。零顶点骨随便动不扯皮，比挪手皮安全。
 - `_20` mdf 材质名：`hair`/`hair2`/`face`/`eye`/`body`/`metal2`/`yifu`，只交 hair+hair2
   子网格也行；hair_ALBD/hair2_ALBD 用角色发贴图转，EMI 用平黑（body_EMI 同款），
   别留黄昏江湖的 5.5MB 发光贴图会染色。
