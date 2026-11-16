@@ -836,39 +836,28 @@ for name, objs in by_name.items():
     obj = bpy.context.view_layer.objects.active
     by_name[name] = [obj]
     print("JOINED", name, len(obj.data.vertices))
-if "metal2" not in by_name:
-    hip = bone_pos("Hip")
-    stub = bpy.data.meshes.new("metal2_stub")
-    stub.from_pydata(
-        [(hip.x, hip.y, hip.z), (hip.x + 0.001, hip.y, hip.z), (hip.x, hip.y + 0.001, hip.z)],
-        [],
-        [(0, 1, 2)],
-    )
-    stub.uv_layers.new(name="UVMap")
-    stub_obj = bpy.data.objects.new("metal2_stub", stub)
-    bpy.context.scene.collection.objects.link(stub_obj)
-    stub_obj.vertex_groups.new(name="Hip").add([0, 1, 2], 1.0, "REPLACE")
-    stub_mat = bpy.data.materials.new("metal2")
-    stub_obj.data.materials.append(stub_mat)
-    by_name["metal2"] = [stub_obj]
-    print("STUB metal2")
-if "dress2" not in by_name:
-    hip = bone_pos("Hip")
-    stub = bpy.data.meshes.new("dress2_stub")
-    stub.from_pydata(
-        [(hip.x, hip.y, hip.z + 0.002), (hip.x + 0.001, hip.y, hip.z + 0.002), (hip.x, hip.y + 0.001, hip.z + 0.002)],
-        [],
-        [(0, 1, 2)],
-    )
-    stub.uv_layers.new(name="UVMap")
-    stub_obj = bpy.data.objects.new("dress2_stub", stub)
-    bpy.context.scene.collection.objects.link(stub_obj)
-    stub_obj.vertex_groups.new(name="Hip").add([0, 1, 2], 1.0, "REPLACE")
-    stub_mat = bpy.data.materials.new("dress2")
-    stub_obj.data.materials.append(stub_mat)
-    by_name["dress2"] = [stub_obj]
-    print("STUB dress2")
 order = ["body", "metal2", "hei", "dress2", "jin", "yifu"]
+# 缺的槽补一个藏在 Hip 里的退化三角——材质表必须恒为 6 项，
+# 少于 mdf 的材质数会导致整个 mdf 不绑定、全模型黑（v3 实测）
+def make_slot_stub(name, dz):
+    hip = bone_pos("Hip")
+    stub = bpy.data.meshes.new(name + "_stub")
+    stub.from_pydata(
+        [(hip.x, hip.y, hip.z + dz), (hip.x + 0.001, hip.y, hip.z + dz), (hip.x, hip.y + 0.001, hip.z + dz)],
+        [],
+        [(0, 1, 2)],
+    )
+    stub.uv_layers.new(name="UVMap")
+    stub_obj = bpy.data.objects.new(name + "_stub", stub)
+    bpy.context.scene.collection.objects.link(stub_obj)
+    stub_obj.vertex_groups.new(name="Hip").add([0, 1, 2], 1.0, "REPLACE")
+    stub_mat = bpy.data.materials.new(name)
+    stub_obj.data.materials.append(stub_mat)
+    by_name[name] = [stub_obj]
+    print("STUB", name)
+for _si, _name in enumerate(order):
+    if _name not in by_name:
+        make_slot_stub(_name, _si * 0.002)
 slots = []
 for i, name in enumerate(order):
     objs = by_name.get(name)
