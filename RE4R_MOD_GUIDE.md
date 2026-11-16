@@ -109,6 +109,18 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
   防头发摆出头巾（无碰撞体系，几何+权重压）：BVH 找头巾罩内发顶点，
   沿内法线推到罩面下 14mm；z>1.38 罩内段整段绑 Head（罩内看不见）；
   其余罩内顶点 Head 占比 ≥55% 减摆幅。build_hair20.py + drop_veil.py 已实现。
+- **下垂布料（袖/裙摆/披风/大飘带）都要上物理**，别只给头发上：
+  - `.chain.53` 按 **terminate 骨名（UTF-16 字符串+murmur 哈希）** 识别链，
+    从末骨沿父链数 nodeCount 节。捐赠 `cha000_00.chain.53` 驱动
+    `Tail`(16节,hip锚) + `Breast_L/R`(2节) 三组；骨不在骨架=死链。
+  - 激活死链：在网格骨架里按**原名（含 .001 后缀！）** 补骨链即可，chain 文件
+    不用改。里昂网格本有 `Breast_L_end`（无 .001，乳摇用），袖子链要另建
+    `Breast_L_00.001→Breast_L_end.001` 挂 `L_Hand`（R 镜像）才对得上文件。
+  - 袖口渐绑：|x|<0.42 留手骨原权重，0.42~0.54 渐混，>0.54 全链
+    （根/末按沿链位置分权重）；裙摆背部 dress2 顶点投影绑最近 Tail 段，
+    近身处保留 20% 原权重。sleeve_chain.py 已实现（5097 袖 + 336 摆）。
+  - 新链可用已装的 RE-Chain-Editor 插件写 chain.53
+    （`modules/file_re_chain.py` 有完整 read/write，骨名哈希= `pymmh3.hash_wide`）。
   头发只留 `_20` 物理层。抽发源是重建前保存的带发 `_00` 副本
   （如 `cha000_00_hair_src.mesh`），build_hair20.py 的 MESH00 指向它。
 - 重建的发子网格要 `mesh.normals_make_consistent(inside=False)` 统一法线朝外，

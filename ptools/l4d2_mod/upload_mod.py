@@ -147,13 +147,15 @@ def main() -> None:
         keep = {"mod.json"} | {p.name for p in parts}
         try:
             for n in ftp.nlst(remote_dir):
-                if n in keep or n in (".", ".."):
+                base = n.rsplit("/", 1)[-1]
+                if base in keep or base in (".", "..", ""):
                     continue
+                path = n if "/" in n else f"{remote_dir}/{n}"
                 try:
-                    ftp.delete(f"{remote_dir}/{n}")
-                    print(f"removed old {n}")
+                    ftp.delete(path)
+                    print(f"removed old {base}")
                 except Exception as e:
-                    print(f"remove {n} failed: {e}")
+                    print(f"remove {base} failed: {e}")
         except Exception as e:
             print(f"cleanup list failed: {e}")
     finally:
