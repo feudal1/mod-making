@@ -151,6 +151,17 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
     冲掉区域里的物理权重**（v13 手指移植把手区袖片的 Breast 权重一起
     还原没了，breastW=0 → 袖子物理消失）——移植完要重跑 sleeve_chain
     把物理权重绑回来，或移植时排除已绑定物理骨的顶点。
+  - **乳摇（对照 Ada 提夫洛丝 mod 学到的正解）**：顶点绑 `breast_L/R`
+    （链 node0，主蒙皮层），`breast_L/R_tail` 是链尾**不蒙皮**；骨架
+    胸骨→breast→tail 二级。`cha200_00.chain` 每组 2 节点 terminate 于
+    `breast_*_tail`，SET4：hardness 0.2/damping 0.12/gravity -9.8/
+    spring 0.1/angleLimit 1.31rad/collR 0.01。breast 骨只存在于网格
+    内嵌骨架（fbxskel 没有）→ **链解析走网格内嵌骨架**再证。艾达无
+    pfb 物理也活=角色 prefab 原生有 _00 链组件；里昂没有→`_00` 链死。
+    莉莉实现：胸区顶点（乳尖球域 r<8.5cm，仅 body/dress2/yifu 材质）
+    搬进 `_20` 对应槽，breast_L/R 挂 Spine_2，顶点按乳尖距离径向衰减
+    绑 breast（内 0.9 → 边界 0），链组+SET4 整组克隆进 cha000_20.chain。
+    breast_stage_a/b.py + breast_chain.py 已实现。
   - `_20` 头巾/发带垂尾别绑 Spine_2 兜底（静态，发链摆时底端拖着不动），
     Spine 兜底的垂布顶点改绑**最近发链段**（投影取段两端骨按 t 分权），
     ribbon_bind.py 已实现。**远端（离链 >11cm）顶点 100% 绑链会甩得太狠**
