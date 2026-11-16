@@ -113,11 +113,24 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
   - `.chain.53` 按 **terminate 骨名（UTF-16 字符串+murmur 哈希）** 识别链，
     从末骨沿父链数 nodeCount 节。捐赠 `cha000_00.chain.53` 驱动
     `Tail`(16节,hip锚) + `Breast_L/R`(2节) 三组；骨不在骨架=死链。
-  - **解链走外部 `cha000.skeleton.5`，不是网格内嵌骨架**：物理骨只加进网格
-    armature 照样是死链（v10~v14 裙/袖全没动过就这原因）。skeleton.5 也要
-    补同名 BoneEntry（readFBXSkel/writeFBXSkel 追加，parentIndex 指向父骨
-    index，局部变换用 -90°X 骨架空间，同 seated_locals 约定）。验证法：
-    dump 游戏目录 skeleton.5 数骨，和 mesh armature 对名字。
+  - **`cha000_00.chain.53` 是死资产，写对它没用**——`.chain` 不会按命名约定
+    自动加载，要靠 pfb 里的 chain 组件显式引用。`_20` 物理能跑全靠
+    `Costume\cha003_20.pfb.17` 挂链组件（里面明文引用 `cha000_20.chain`）；
+    `_00` 没有任何 pfb 引用它的链（原版里昂 skeleton.5 才 61 骨、网格也没
+    Tail 骨，那文件本来就是给别的服装的）。v10~v16 把权重/骨架/skeleton.5/
+    settingID 全修对袖子也不动，原因就是文件根本没被加载。**布料物理必须
+    走 `_20` 资产**：布料子网格并进 `_20` 网格（用现有材质槽名，见下），
+    Tail/Breast 物理骨补进 `_20` 的 armature，链组克隆进
+    `cha000_20.chain.53`（21 发链组 + 3 布料组，Header.chainGroupCount/
+    chainSettingsCount 才是计数字段名，padding2 写前转 int）。move_cloth20
+    → cloth_stage_a/b.py 已实现（袖+裙连通块整体搬 `_20` 的 `__eye` 槽，
+    权重按 _00 父链 remap 到 _20 存在的骨，缺失名兜底 Spine_2）。
+  - **writeMDF 写出的 .mdf2 是坏的**（读回/导入都死循环）——别用它给
+    `_20` 加材质槽。要挂新贴图用**现有材质的独占贴图槽**：`_20` 的 `eye`
+    材质是 stub（_00 没有 eye 材质，`Dimcirui/eye_*` 是 _20 独占路径），
+    布料子网格并进 `Group_0_Sub_3__eye`（材质数不变不用动 mdf），把
+    `dress2_ALBD/EMI.tex` 复制成 `eye_ALBD/EMI.tex` 即可。`face` 同理
+    已被头巾占用。
   - 激活死链：在网格骨架里按**原名（含 .001 后缀！）** 补骨链即可，chain 文件
     不用改。里昂网格本有 `Breast_L_end`（无 .001，乳摇用），袖子链要另建
     `Breast_L_00.001→Breast_L_end.001` 挂 `L_Hand`（R 镜像）才对得上文件。
@@ -140,7 +153,14 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
     把物理权重绑回来，或移植时排除已绑定物理骨的顶点。
   - `_20` 头巾/发带垂尾别绑 Spine_2 兜底（静态，发链摆时底端拖着不动），
     Spine 兜底的垂布顶点改绑**最近发链段**（投影取段两端骨按 t 分权），
-    ribbon_bind.py 已实现。
+    ribbon_bind.py 已实现。**远端（离链 >11cm）顶点 100% 绑链会甩得太狠**
+    （走路周期性"头发跳"），掺 50% Spine_2 压幅（cloth_stage_b.py 里
+    VEIL damped 段）。
+  - Blender 脚本坑：同进程 `bpy.ops.wm.read_homefile` 后再 `importfile`
+    第二次会死循环——多文件处理拆多个进程跑；stdout 加
+    `sys.stdout.reconfigure(line_buffering=True)` 才能实时看日志。
+    `bpy.ops.mesh.separate` 靠 edit 模式选区不稳，搬面用 from_pydata
+    手动重建 + bmesh 删孤立点。
   - 新链可用已装的 RE-Chain-Editor 插件写 chain.53
     （`modules/file_re_chain.py` 有完整 read/write，骨名哈希= `pymmh3.hash_wide`）。
   头发只留 `_20` 物理层。抽发源是重建前保存的带发 `_00` 副本
