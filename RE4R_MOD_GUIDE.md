@@ -113,27 +113,35 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
   - `.chain.53` 按 **terminate 骨名（UTF-16 字符串+murmur 哈希）** 识别链，
     从末骨沿父链数 nodeCount 节。捐赠 `cha000_00.chain.53` 驱动
     `Tail`(16节,hip锚) + `Breast_L/R`(2节) 三组；骨不在骨架=死链。
-  - **`cha000_00.chain.53` 是死资产，写对它没用**——`.chain` 不会按命名约定
-    自动加载，要靠 pfb 里的 chain 组件显式引用。`_20` 物理能跑全靠
-    `Costume\cha003_20.pfb.17` 挂链组件（里面明文引用 `cha000_20.chain`）；
-    `_00` 没有任何 pfb 引用它的链（原版里昂 skeleton.5 才 61 骨、网格也没
-    Tail 骨，那文件本来就是给别的服装的）。v10~v16 把权重/骨架/skeleton.5/
-    settingID 全修对袖子也不动，原因就是文件根本没被加载。**布料物理必须
-    走 `_20` 资产**：布料子网格并进 `_20` 网格（用现有材质槽名，见下），
-    Tail/Breast 物理骨补进 `_20` 的 armature，链组克隆进
-    `cha000_20.chain.53`（21 发链组 + 3 布料组，Header.chainGroupCount/
-    chainSettingsCount 才是计数字段名，padding2 写前转 int）。move_cloth20
-    → cloth_stage_a/b.py 已实现（袖+裙连通块整体搬 `_20` 的 `__eye` 槽，
-    权重按 _00 父链 remap 到 _20 存在的骨，缺失名兜底 Spine_2）。
+  - **`_00` 链文件其实会加载**（si leon mod 的 29 组自定义 `cha000_00.chain.53`
+    袖/裙/胸链全工作为证，它还同文件撒 `cha002_00`/`cha003_00` 覆盖三槽）。
+    早先"无 pfb 引用=死资产"结论是错的——v10~v16 袖子不动的真正原因是
+    **骨名带 `.001` 后缀**：所有能跑的链（si 29 组、艾达 2 组、发链 21 组）
+    terminate 名全部无点号，我们所有死链全是 `Tail_end.001`/`Breast_*_end.001`
+    ——引擎注册骨名时大概率剥 `.NNN` Blender 后缀，`Breast_L_end.001` 注册成
+    `Breast_L_end`（与原版骨撞名），链文件查全名哈希永远落空。**物理骨名
+    绝不许带点号**：v19 已把 `_00`/`_20` 网格骨+顶点组+三份 `_00` 链+两份
+    `_20` 链+skeleton.5 全部改为 `Slv_L/R_00`/`Slv_L/R_end`/`Tail_00~14`/
+    `Tail_end`（`Breast_L_00`/`Breast_L_end` 与里昂原版骨撞名，不能剥后缀
+    直接用，故另起 `Slv_*`）。rename_phys.py（Blender 改骨+导出）+
+    rename_chain.py（terminate 名+pymmh3.hash_wide 重算哈希+写回）已实现。
+  - **布料物理走 `_20` 资产仍是对的**（pfb 链组件确定加载）：布料子网格并进
+    `_20` 网格（用现有材质槽名，见下），物理骨补进 `_20` 的 armature，
+    链组克隆进 `cha000_20.chain.53`（21 发链组 + 3 布料组 + 2 乳摇组，
+    Header.chainGroupCount/chainSettingsCount 才是计数字段名，padding2
+    写前转 int）。move_cloth20 → cloth_stage_a/b.py 已实现（袖+裙连通块
+    整体搬 `_20` 的 `__eye` 槽，权重按 _00 父链 remap 到 _20 存在的骨，
+    缺失名兜底 Spine_2）。
   - **writeMDF 写出的 .mdf2 是坏的**（读回/导入都死循环）——别用它给
     `_20` 加材质槽。要挂新贴图用**现有材质的独占贴图槽**：`_20` 的 `eye`
     材质是 stub（_00 没有 eye 材质，`Dimcirui/eye_*` 是 _20 独占路径），
     布料子网格并进 `Group_0_Sub_3__eye`（材质数不变不用动 mdf），把
     `dress2_ALBD/EMI.tex` 复制成 `eye_ALBD/EMI.tex` 即可。`face` 同理
     已被头巾占用。
-  - 激活死链：在网格骨架里按**原名（含 .001 后缀！）** 补骨链即可，chain 文件
-    不用改。里昂网格本有 `Breast_L_end`（无 .001，乳摇用），袖子链要另建
-    `Breast_L_00.001→Breast_L_end.001` 挂 `L_Hand`（R 镜像）才对得上文件。
+  - 激活死链：在网格骨架里补骨链时**骨名不许带点号**（.001 后缀=死链，见上），
+    别用链文件里的 .001 名——自建干净名（如 `Slv_L_00→Slv_L_end` 挂 `L_Hand`，
+    R 镜像），再把链文件 terminate 名+pymmh3.hash_wide 哈希同步改掉。
+    里昂网格本有 `Breast_L_end`（无 .001，原版乳摇骨）不能占用。
     摆幅不明显别加骨——改 chain.53 里该组的 `settingID` 换参数预设即可
     （id=13 乳摇 hardness 0.6 微幅；id=8 弹簧布料明显摆动；writeREChain
     前 Header 的 count 字段要手动同步 list 长度，padding2 转 int）。
