@@ -141,6 +141,21 @@ def main() -> None:
         ftp = upload(ftp, local_meta, f"{SITE_DIR}/files/{mod_id}/mod.json")
         local_meta.unlink()
         print(f"uploaded mod.json (sha256 {sha256[:16]}…)")
+
+        # 只留最新一版：清掉同 id 下旧版本的分卷/文件
+        remote_dir = f"{SITE_DIR}/files/{mod_id}"
+        keep = {"mod.json"} | {p.name for p in parts}
+        try:
+            for n in ftp.nlst(remote_dir):
+                if n in keep or n in (".", ".."):
+                    continue
+                try:
+                    ftp.delete(f"{remote_dir}/{n}")
+                    print(f"removed old {n}")
+                except Exception as e:
+                    print(f"remove {n} failed: {e}")
+        except Exception as e:
+            print(f"cleanup list failed: {e}")
     finally:
         try:
             ftp.quit()
