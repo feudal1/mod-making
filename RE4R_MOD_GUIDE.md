@@ -106,7 +106,9 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
   连通且 z>1.4 的布片抽进 `_20`：z>1.40 头骨覆盖区绑 Head（跟头转），
   其余绑最近发链（离链 >10cm 的下摆绑 Spine），`_00` 同布片删除；
   放 `_20` 的 face 槽（`_00` 无 face 材质，face_ALBD 写头巾图不冲突）。
-  build_hair20.py + drop_veil.py 已实现。
+  防头发摆出头巾（无碰撞体系，几何+权重压）：BVH 找头巾罩内发顶点，
+  沿内法线推到罩面下 14mm；z>1.38 罩内段整段绑 Head（罩内看不见）；
+  其余罩内顶点 Head 占比 ≥55% 减摆幅。build_hair20.py + drop_veil.py 已实现。
   头发只留 `_20` 物理层。抽发源是重建前保存的带发 `_00` 副本
   （如 `cha000_00_hair_src.mesh`），build_hair20.py 的 MESH00 指向它。
 - 重建的发子网格要 `mesh.normals_make_consistent(inside=False)` 统一法线朝外，
