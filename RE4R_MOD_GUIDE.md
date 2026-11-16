@@ -99,6 +99,9 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
   缺槽必须用退化三角 stub 占位（build_retarget 里 make_slot_stub 自动补）。
   `_20` 同理：mdf 有 hair/hair2/face/eye/body/metal2/yifu 七项，只交两个发子网格
   会整网无贴图（黑），缺的五个也要 stub——build_hair20.py 已自动补。
+- 头部蒙皮分两骨：游戏转头/视线动画驱动 **Head**，Neck_1 只管颈部姿态。
+  脸/眼必须绑 Head，头巾头饰按高度切（z>1.44→Head、1.40~1.44 半混），颈皮留
+  Neck_1——全绑 Neck_1 会"头发动了脸不动"（v6 修复，build_retarget 已固化）。
   头发只留 `_20` 物理层。抽发源是重建前保存的带发 `_00` 副本
   （如 `cha000_00_hair_src.mesh`），build_hair20.py 的 MESH00 指向它。
 - 重建的发子网格要 `mesh.normals_make_consistent(inside=False)` 统一法线朝外，

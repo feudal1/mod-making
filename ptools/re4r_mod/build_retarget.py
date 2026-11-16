@@ -836,6 +836,37 @@ for name, objs in by_name.items():
     obj = bpy.context.view_layer.objects.active
     by_name[name] = [obj]
     print("JOINED", name, len(obj.data.vertices))
+# 头部几何改绑 Head：游戏转头/视线动画驱动 Head 骨，Neck_1 只管颈姿——
+# 脸/眼全绑 Head，yifu/dress2 的头巾头饰区(z>1.44)绑 Head、1.40~1.44 半混过渡
+HEAD_CUT, HEAD_BAND = 1.44, 0.04
+for _name, _objs in by_name.items():
+    _o = _objs[0]
+    if _name in ("jin", "metal2"):
+        _rule = lambda z: 1.0
+    elif _name in ("dress2", "yifu"):
+        _rule = lambda z: 1.0 if z > HEAD_CUT else (0.5 if z > HEAD_CUT - HEAD_BAND else 0.0)
+    else:
+        continue
+    _vg = _o.vertex_groups.get("Head") or _o.vertex_groups.new(name="Head")
+    _moved = 0
+    for _v in _o.data.vertices:
+        _w = _rule(_v.co.z)
+        if _w <= 0:
+            continue
+        _groups = [g for g in _v.groups if g.weight > 1e-4]
+        _groups.sort(key=lambda g: g.weight, reverse=True)
+        _vg.add([_v.index], _w, "REPLACE")
+        if _w >= 0.999:
+            for _g in _groups:
+                if _g.group != _vg.index:
+                    _o.vertex_groups[_g.group].add([_v.index], 0.0, "REPLACE")
+        elif _groups and _groups[0].group != _vg.index:
+            _o.vertex_groups[_groups[0].group].add([_v.index], 1.0 - _w, "REPLACE")
+            for _g in _groups[1:]:
+                if _g.group != _vg.index:
+                    _o.vertex_groups[_g.group].add([_v.index], 0.0, "REPLACE")
+        _moved += 1
+    print("HEAD_REBIND", _name, _moved)
 order = ["body", "metal2", "hei", "dress2", "jin", "yifu"]
 # 缺的槽补一个藏在 Hip 里的退化三角——材质表必须恒为 6 项，
 # 少于 mdf 的材质数会导致整个 mdf 不绑定、全模型黑（v3 实测）
