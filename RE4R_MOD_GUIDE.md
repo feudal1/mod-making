@@ -93,7 +93,12 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
 - `_20` 骨架先按 SHRINK_K 同比例缩（Head 与游戏 Head 同位），发顶点按最近链段投影绑权，
   链根前 ~22% 混 Head 保持头皮刚性，刘海全绑 Head，end 骨只是折线末端不绑。
 - 长发超过黄昏江湖链长的先把链整体拉长再绑（顶点分布 90 分位定倍率，cap 0.85~2.2）。
-- 发壳沿法线外推 ~2.5mm 罩住 `_00` 里仍保留的刚发，免 z-fight；`_00` 不用改。
+- `_00` 的发材质（MI_Hair1/MI_Bangs1）同步打进 DROP 再重建 `_00`——`_00` 必须无发，
+  否则和 `_20` 叠出第二层且背面/遮挡渲成黑色（用户实测"两层头发多一层黑的"）；
+  头发只留 `_20` 物理层。抽发源是重建前保存的带发 `_00` 副本
+  （如 `cha000_00_hair_src.mesh`），build_hair20.py 的 MESH00 指向它。
+- 重建的发子网格要 `mesh.normals_make_consistent(inside=False)` 统一法线朝外，
+  from_pydata 重建的绕序不一致会导致游戏内大片发暗。
 - `_20` mdf 材质名：`hair`/`hair2`/`face`/`eye`/`body`/`metal2`/`yifu`，只交 hair+hair2
   子网格也行；hair_ALBD/hair2_ALBD 用角色发贴图转，EMI 用平黑（body_EMI 同款），
   别留黄昏江湖的 5.5MB 发光贴图会染色。
