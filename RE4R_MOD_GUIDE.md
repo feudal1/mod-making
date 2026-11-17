@@ -1,4 +1,4 @@
-# 生化危机 4 重制版：PMX 换里昂
+﻿# 生化危机 4 重制版：PMX 换里昂
 
 身体网格、外部骨架和装进游戏，都在一个脚本里：`ptools/re4r_mod/build_retarget.py`。用 Blender 跑它，不要再套一层 `run_guide.py`，也不要改运行目录里的旧副本。
 
@@ -199,3 +199,23 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
   在 cha0 根，cha003_* 在 cha003 子目录）+ `cha003_20.pfb.17` 一起装。
 - Blender 探针摆姿势前必须 `pose_bone.rotation_mode = "XYZ"`，否则 QUATERNION 模式下
   写 rotation_euler 不生效，会误以为权重没绑上。
+
+## Blender 后台渲染自检（别每次都问用户要截图）
+
+改完网格/骨骼后先自己渲染核对再让用户进游戏：
+
+```powershell
+& 'D:\blender\blender-4.5.9-x64\blender-4.5.9-windows-x64\blender.exe' -b --python <script.py>
+```
+
+要点（现成脚本在 `E:\mod_make\RE4_Lili\run\`）：
+- `render_now.py`：导 `_20`+`_00`，多角度背面渲染 → `now_game/ear/above/close.png`
+- `render_cmp.py`：PMX 原版 vs 我们网格并排（导 PMX 用 `bpy.ops.mmd_tools.import_model(scale=0.08)`）
+- `overlay.py`：PMX 半透明红叠加我们灰，看形状差
+- `render_bones2.py`：骨骼不可渲染，用 `primitive_cylinder_add` 把每根骨画成红色小圆柱再渲
+- `diff_veil.py` / `ear_probe.py`：x-z 覆盖光栅化、按区域统计顶点/UV/法线
+- 材质看不到颜色：Workbench `color_type='MATERIAL'` 只给材质色，贴图差异要去查子网格 UV/法线/材质名
+- PMX 导入后会带 ~780 个骨骼刚体小对象，取主网格 `len(verts)>50000`，ours = `o not in pmxset`
+- 顶点数一致的同文件可直接按索引还原位置；bmesh 追加面：`bm.faces.new` + `l[uv_l].uv` + `v[dl][gi]=w`（`loop_total` 只读别碰）
+
+对照基准：`ref_v38\` = v38 干净网格；PMX 源 `C:\Users\Administrator\Downloads\Compressed\鸣潮_莉莉（修模绑骨后）*\鸣潮_莉莉1.05.pmx`
