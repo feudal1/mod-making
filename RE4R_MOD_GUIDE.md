@@ -115,23 +115,22 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
     `Tail`(16节,hip锚) + `Breast_L/R`(2节) 三组；骨不在骨架=死链。
   - **`_00` 链文件其实会加载**（si leon mod 的 29 组自定义 `cha000_00.chain.53`
     袖/裙/胸链全工作为证，它还同文件撒 `cha002_00`/`cha003_00` 覆盖三槽）。
-    早先"无 pfb 引用=死资产"结论是错的——v10~v16 袖子不动的真正原因是
-    **骨名带 `.001` 后缀**：所有能跑的链（si 29 组、艾达 2 组、发链 21 组）
-    terminate 名全部无点号，我们所有死链全是 `Tail_end.001`/`Breast_*_end.001`
-    ——引擎注册骨名时大概率剥 `.NNN` Blender 后缀，`Breast_L_end.001` 注册成
-    `Breast_L_end`（与原版骨撞名），链文件查全名哈希永远落空。**物理骨名
-    绝不许带点号**：v19 已把 `_00`/`_20` 网格骨+顶点组+三份 `_00` 链+两份
-    `_20` 链+skeleton.5 全部改为 `Slv_L/R_00`/`Slv_L/R_end`/`Tail_00~14`/
-    `Tail_end`（`Breast_L_00`/`Breast_L_end` 与里昂原版骨撞名，不能剥后缀
-    直接用，故另起 `Slv_*`）。rename_phys.py（Blender 改骨+导出）+
-    rename_chain.py（terminate 名+pymmh3.hash_wide 重算哈希+写回）已实现。
-  - **布料物理走 `_20` 资产仍是对的**（pfb 链组件确定加载）：布料子网格并进
-    `_20` 网格（用现有材质槽名，见下），物理骨补进 `_20` 的 armature，
-    链组克隆进 `cha000_20.chain.53`（21 发链组 + 3 布料组 + 2 乳摇组，
-    Header.chainGroupCount/chainSettingsCount 才是计数字段名，padding2
-    写前转 int）。move_cloth20 → cloth_stage_a/b.py 已实现（袖+裙连通块
-    整体搬 `_20` 的 `__eye` 槽，权重按 _00 父链 remap 到 _20 存在的骨，
-    缺失名兜底 Spine_2）。
+    早先"无 pfb 引用=死资产"结论是错的。后续排坑又洗掉两个嫌疑：骨名带
+    `.001` 后缀不是死因（v19 全改干净名照样不动）；链组 `windID=1`（克隆
+    `_00` 原版组带过来的越界引用，工作组全是 0）也要顺手置 0。
+    **真因是 `_20` 的链组件挂在 `Head` 骨下**（cha003_20.pfb 里明文），
+    只驱动 Head 子树内关节——发链能动因为发骨全在 Head 下，挂 L_Hand/
+    Hip/Spine_2 的袖/裙/胸链天然出界，数据写再对也不动。**布料/乳摇物理
+    必须放 `_00`（全身资产，链组件覆盖整个骨架）**。v20 反转 v17 的搬运：
+    cloth_data.pkl/breast_data.pkl 存的 _00 原始顶点+权重+源材质完整搬回
+    `_00` 对应子网格（port00.py），`_20` 按位置删除搬出顶点还原纯头发
+    （strip20.py）；`_00` 内按 si 的 terminate 名建骨链——
+    `L/R_sleeveD_01_jnt_1→29`（8 节挂 L/R_Hand）、`chest_L/R→chest_L/R_tail`
+    （2 节挂 Spine_2）、`Tail_00~14→tail_jnt17_tail`（复用 16 节链，只有
+    末 6 节在 si 组 nodeCount=6 内被驱动）；**链文件直接用 si 的
+    `cha000_00.chain.53`（16464B，29 组，游戏内验证过）撒三槽**——
+    链解析只认 terminate 名+哈希，中间节名随意，用不到的组
+    （dress_11 裙环/ribbon*）不解析也无害。_20 链保持发链原样。
   - **writeMDF 写出的 .mdf2 是坏的**（读回/导入都死循环）——别用它给
     `_20` 加材质槽。要挂新贴图用**现有材质的独占贴图槽**：`_20` 的 `eye`
     材质是 stub（_00 没有 eye 材质，`Dimcirui/eye_*` 是 _20 独占路径），
