@@ -220,10 +220,10 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
 
 对照基准：`ref_v38\` = v38 干净网格；PMX 源 `C:\Users\Administrator\Downloads\Compressed\鸣潮_莉莉（修模绑骨后）*\鸣潮_莉莉1.05.pmx`
 
-**每步必截三视图（Mod 监控页）**：每次骨骼/网格变换、部署前必跑——
+**每步必截三视图（Mod 监控页）**：每次骨骼/网格变换、部署前必截——
 
-```powershell
-python run\snap_3view.py "v67 改了什么" [--note "细节"] [--bones]
-```
+- **Blender 变换脚本**（import bpy 的那批）：脚本尾部 `import bsnap; bsnap.snap("步骤描述", bones=改没改骨)`——detach 拉起 CPython 渲染不等 Blender，caller 自动记 `脚本::函数:行号`（= 哪个方法改的）。`run\` 下 61 个写网格的旧脚本已批量注入；**新写变换脚本必须带这行**。
+- **CPython 脚本**：`from snap_3view import snap; snap("步骤描述")`，caller 同样自动。
+- **命令行兜底**：`python run\snap_3view.py "v67 改了什么" [--note "细节"] [--bones]`。
 
-在 `E:\mod_make\mod_monitor\re4_lili\<seq>\` 落 front/back/side/top 四张 Workbench 渲染 + 追加 `steps.json`；`--bones` 把 Hair_/Ahoge 链骨画成红色小柱（`--bonepat` 换前缀）。工作助手「Mod 监控」页签（chat-proxy `/api/mod-monitor`）4 秒轮询实时显示，用户靠它定位是哪一步出的问题。默认渲 `run\out\` 下正式槽位网格（`cha###_##.mesh.<ver>`，不含 .bak/port_test/_src），`--mesh` 可指定。`--project` 换项目名监控别的 mod。监控根目录取 `MOD_MONITOR_DIR` 环境变量（默认 `E:\mod_make\mod_monitor`）。
+产物 `E:\mod_make\mod_monitor\re4_lili\<seq>\` 四张 Workbench 渲染（front/back/side/top）+ `steps.json`（含 caller）；`--bones`/`bones=True` 把 Hair_/Ahoge 链骨画成红柱。工作助手「Mod 监控」页签（chat-proxy `/api/mod-monitor`）4 秒轮询实时显示。默认渲 `run\out\` 下正式槽位网格（`cha###_##.mesh.<ver>`），`--mesh`/`meshes=` 可指定，`--project` 换项目。监控根目录取 `MOD_MONITOR_DIR`（默认 `E:\mod_make\mod_monitor`），触发日志 `snap.log`。
