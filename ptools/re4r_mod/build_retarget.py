@@ -867,6 +867,33 @@ for _name, _objs in by_name.items():
                     _o.vertex_groups[_g.group].add([_v.index], 0.0, "REPLACE")
         _moved += 1
     print("HEAD_REBIND", _name, _moved)
+# 袖口改绑前臂：body 袖顶点在肘下游（沿前臂轴投影 t>-2cm）原绑死 UpperArm，
+# 折肘时袖子不跟前臂、前臂穿袖。2cm 渐变带内 UA 权重按 w 转给 Forearm（REPLACE，
+# 负值 ADD 在 Blender 不减权重——会导出成 UA/FA 各半）。
+_body = by_name.get("body", [None])[0]
+if _body is not None:
+    for _side in ("L", "R"):
+        _elbow = arm.matrix_world @ arm.data.bones[_side + "_Forearm"].head_local
+        _axis = (arm.matrix_world @ arm.data.bones[_side + "_Hand"].head_local - _elbow).normalized()
+        _fa = _body.vertex_groups.get(_side + "_Forearm") or _body.vertex_groups.new(name=_side + "_Forearm")
+        _ua = _body.vertex_groups.get(_side + "_UpperArm")
+        if _ua is None:
+            continue
+        _moved = 0
+        for _v in _body.data.vertices:
+            _t = ((_body.matrix_world @ _v.co) - _elbow).dot(_axis)
+            _w = min(1.0, max(0.0, (_t + 0.02) / 0.04))
+            if _w <= 0:
+                continue
+            _uaw = sum(g.weight for g in _v.groups if g.group == _ua.index)
+            _faw = sum(g.weight for g in _v.groups if g.group == _fa.index)
+            if _uaw < 1e-4:
+                continue
+            _take = _uaw * _w
+            _fa.add([_v.index], _faw + _take, "REPLACE")
+            _ua.add([_v.index], max(0.0, _uaw - _take), "REPLACE")
+            _moved += 1
+        print("SLEEVE_ELBOW", _side, _moved)
 order = ["body", "metal2", "hei", "dress2", "jin", "yifu"]
 # 缺的槽补一个藏在 Hip 里的退化三角——材质表必须恒为 6 项，
 # 少于 mdf 的材质数会导致整个 mdf 不绑定、全模型黑（v3 实测）
