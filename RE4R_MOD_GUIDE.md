@@ -230,4 +230,4 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
 产物 `E:\mod_make\mod_monitor\re4_lili\<seq>\` 四张 Workbench 渲染（front/back/side/top）+ `steps.json`（含 caller）；`--bones`/`bones=True` 把 Hair_/Ahoge 链骨画成红柱。工作助手「Mod 监控」页签（chat-proxy `/api/mod-monitor`）4 秒轮询实时显示。默认渲 `run\out\` 下正式槽位网格（`cha###_##.mesh.<ver>`），`--mesh`/`meshes=` 可指定，`--project` 换项目。监控根目录取 `MOD_MONITOR_DIR`（默认 `E:\mod_make\mod_monitor`），触发日志 `snap.log`。
 
 
-- **分支模型（回退 = 开新分支，不继续打补丁）**：回退到旧版重做时不要在 main 尾部继续追加补丁步骤——换新分支名并把回退目标步记为基点：`bsnap.snap("名称", branch="v20r", base=10)` / CLI `snap_3view.py "x" --branch v20r --base 10`。分支首步的对比帧取基点步的 bones.json，之后同分支接续；步骤条目带 `branch`/`base` 字段，页面分支下拉切线路、行内显示「基点#N」徽标，「跟随最新」自动跳到任意分支的最新步并切线。
+- **分支模型（main 永远是活线，弃线整体移出）**：修复一律在 main 上打步。回退重做时，把弃掉的那段步骤整体改挂到一条分支（如 `v21bad`，分叉点步骤记 `base`），主线从回退点继续——新修复不开新分支。手动改挂 = steps.json 里把那段 seq 的 `branch` 改成分支名、首步加 `base`；新步落地时同分支上一条同名自动标 bad（迭代去重）。页面分支下拉切线路、「基点#N」徽标标分叉点、「显示坏步骤」勾选才翻迭代历史。
