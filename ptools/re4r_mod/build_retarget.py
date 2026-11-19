@@ -165,6 +165,22 @@ for b in pmx_arm.data.bones:
 used = collections.Counter(bone_map.values())
 print("BONE_MAP", used.most_common(10))
 
+# 关节位底表：直接命中的 PMX 骨世界位（父级兜底 resolve 不算——继承的 Hip 位不能当关节）。
+# stage5 骨骼适配把每根映射骨的 head 直接 snap 到这里,比按顶点质心推准。
+PMX_JOINTS = {}
+for pb in pmx_arm.data.bones:
+    rn = match_bone(pb.name)
+    if rn and rn not in PMX_JOINTS:
+        PMX_JOINTS[rn] = (pmx_arm.matrix_world @ pb.head_local).copy()
+# 没有规则命中 Head(頭→Neck_1)：头骨关节位单独取"頭"骨(排除頭紗等)
+if "Head" not in PMX_JOINTS:
+    for pb in pmx_arm.data.bones:
+        if pb.name.split(".")[0] == "頭":
+            PMX_JOINTS["Head"] = (pmx_arm.matrix_world @ pb.head_local).copy()
+            break
+print("PMX_JOINTS", len(PMX_JOINTS), {k: tuple(round(c, 3) for c in v) for k, v in
+      list(PMX_JOINTS.items()) if k in ("Hip", "Head", "L_Foot", "R_Foot", "L_Toe", "L_Shin", "L_UpperArm", "L_Hand")})
+
 #@STAGE 3 袖骨阵入骨架(加骨)
 # 袖骨阵：PMX 的 袖AA_r_c.[LR]（16行×7列/侧）原样收进 RE4 骨架。
 # 行0挂腕骨（resolve→UpperArm，锚点在肘旁），行间父子成链——游戏 chain
@@ -312,77 +328,50 @@ def _bone_subtree(eb, root):
     return out
 
 def fit_bones_to_mesh():
-    """骨骼版：骨阵先平移到网格脚底/中心，再绕脚点缩到模型身高，Y深度按高度插值平移。
-    网格保持PMX原样（含原生大小和位置）。"""
+    """骨骼版：关节位全部直接取 PMX 骨位(PMX_JOINTS,PMX骨架本来就长在网格上),
+    未映射骨(辅助骨)只做平移+身高缩放兜底。网格保持PMX原样。"""
     global FIT_K
-    mw = char.matrix_world
-    def cent(pred):
-        pts = [mw @ v.co for v in char.data.vertices if pred(dominant_name(v))]
-        if len(pts) < 30:
-            return None
-        return sum(pts, Vector()) / len(pts)
-
-    head_c = cent(lambda n: n in ("Head", "Neck_0", "Neck_1"))
-    hip_c = cent(lambda n: n == "Hip")
-    foot_c = cent(lambda n: n in ("L_Foot", "R_Foot", "L_Toe", "R_Toe"))
-    if head_c is None or hip_c is None:
-        print("FIT_SKIP")
+    if "L_Foot" not in PMX_JOINTS or "R_Foot" not in PMX_JOINTS:
+        print("FIT_SKIP no pmx foot joints")
         return
-    head_b = bone_pos("Head")
-    hip_b = bone_pos("Hip")
+    pmx_ankle = (PMX_JOINTS["L_Foot"] + PMX_JOINTS["R_Foot"]) * 0.5
+    pmx_top = PMX_JOINTS.get("Head") or PMX_JOINTS.get("Neck_1") or pmx_ankle + Vector((0, 0, 1.3))
     foot_b = (bone_pos("L_Foot") + bone_pos("R_Foot")) * 0.5
-    foot_z = foot_c.z if foot_c is not None else min((mw @ v.co).z for v in char.data.vertices)
-    mesh_span = max(0.2, head_c.z - foot_z)
-    bone_span = max(0.2, head_b.z - foot_b.z)
-    FIT_K = mesh_span / bone_span
-    # 平移骨阵到网格：脚点对脚点；无脚部权重退回包围盒中心/最低点
-    if foot_c is not None:
-        shift = Vector((foot_c.x - foot_b.x, foot_c.y - foot_b.y, foot_z - foot_b.z))
-    else:
-        xs = [(mw @ v.co).x for v in char.data.vertices]
-        ys = [(mw @ v.co).y for v in char.data.vertices]
-        shift = Vector((((min(xs) + max(xs)) / 2) - foot_b.x,
-                        ((min(ys) + max(ys)) / 2) - foot_b.y,
-                        min((mw @ v.co).z for v in char.data.vertices) - foot_b.z))
+    head_b = bone_pos("Head")
+    # 平移: Leon踝点 -> PMX踝点(整骨架)
+    shift = pmx_ankle - foot_b
     print(f"FIT_SHIFT {tuple(round(c, 4) for c in shift)}")
     eb = _edit_bones()
     _move_bones(eb, lambda w, s=shift: w + s)
     _end_edit()
-    fb = foot_b + shift
+    # 身高缩放: 绕踝点,骨高/PMX高(只兜底未映射骨,映射骨随后各自snap)
+    FIT_K = max(0.2, (pmx_top.z - pmx_ankle.z) / max(0.2, head_b.z - foot_b.z))
     eb = _edit_bones()
     _move_bones(eb, lambda w: Vector((
-        fb.x + (w.x - fb.x) * FIT_K,
-        fb.y + (w.y - fb.y) * FIT_K,
-        fb.z + (w.z - fb.z) * FIT_K)))
+        pmx_ankle.x + (w.x - pmx_ankle.x) * FIT_K,
+        pmx_ankle.y + (w.y - pmx_ankle.y) * FIT_K,
+        pmx_ankle.z + (w.z - pmx_ankle.z) * FIT_K)))
     _end_edit()
-    # Y 深度：骨 y 平移贴网格（骨→网格方向，与旧版相反）
-    head_c = cent(lambda n: n in ("Head", "Neck_0", "Neck_1"))
-    hip_c = cent(lambda n: n == "Hip")
-    foot_c = cent(lambda n: n in ("L_Foot", "R_Foot", "L_Toe", "R_Toe"))
-    head_b = bone_pos("Head")
-    hip_b = bone_pos("Hip")
-    foot_b = (bone_pos("L_Foot") + bone_pos("R_Foot")) * 0.5
-    z0, z1 = hip_c.z, head_c.z
-    dy0 = hip_c.y - hip_b.y
-    dy1 = head_c.y - head_b.y
-    span = z1 - z0 if abs(z1 - z0) > 1e-4 else 1.0
-    dy_foot = (foot_c.y - foot_b.y) if foot_c is not None else dy0
-    z_foot = foot_c.z if foot_c is not None else foot_b.z
-    span_leg = z0 - z_foot if abs(z0 - z_foot) > 1e-4 else 1.0
-
-    def _shift(w):
-        if w.z <= z0:
-            t = max(0.0, min(1.0, (w.z - z_foot) / span_leg))
-            w.y += dy_foot * (1.0 - t) + dy0 * t
-        else:
-            t = max(0.0, min(1.0, (w.z - z0) / span))
-            w.y += dy0 * (1.0 - t) + dy1 * t
-        return w
-
+    # 映射骨逐根 snap 到 PMX 关节位:整骨平移(保方向/长度/roll,动画局部轴不变),网格不动。
+    # 未映射骨若父骨被snap则继承父位移(Palm等挂点骨随手腕走,保住挂点相对位置)。
+    winv = arm.matrix_world.inverted()
     eb = _edit_bones()
-    _move_bones(eb, _shift)
+    deltas = {}
+    for b in eb:  # edit_bones按层级序遍历,父先于子
+        if b.name.startswith("Slv"):
+            continue
+        if b.name in PMX_JOINTS:
+            deltas[b.name] = (winv @ PMX_JOINTS[b.name]) - b.head
+        elif b.parent and b.parent.name in deltas:
+            deltas[b.name] = deltas[b.parent.name]
+    for b in eb:
+        d = deltas.get(b.name)
+        if d is None:
+            continue
+        b.head += d
+        b.tail += d
     _end_edit()
-    print(f"FIT_BONES k {FIT_K:.3f} hip_dy {dy0:.4f} head_dy {dy1:.4f}")
+    print(f"FIT_BONES k {FIT_K:.3f} snapped {len(deltas)}")
 
 def align_arm_bones(side):
     """旧版 align_arm 转网格顶点。骨骼版：转 UpperArm 子链对准模型手臂方向，
