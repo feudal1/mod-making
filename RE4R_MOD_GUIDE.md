@@ -183,6 +183,16 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
     （`modules/file_re_chain.py` 有完整 read/write，骨名哈希= `pymmh3.hash_wide`）。
   头发只留 `_20` 物理层。抽发源是重建前保存的带发 `_00` 副本
   （如 `cha000_00_hair_src.mesh`），build_hair20.py 的 MESH00 指向它。
+  注意 hair_src 是旧骨架存档——build_hair20 用它的 Head 定 `k` 缩放，
+  骨架一旦换比例（如「骨骼适配网格」版 1.48m）重建出的 `_20` 头就悬回
+  旧高度（双层发复发），必须再过 `_refit20.py`（共享骨取新 `_00` rest、
+  自定义骨保局部、顶点按 `Σw·(new·old⁻¹)` 重绑，幂等）；
+  pipeline_run.py 已加 `refit20` 阶段在 hair20 之后。
+- `_00` 要 DROP 的不止发材质：和 `_20` 重复的件都要丢——莉莉例子里
+  `MI_Alpha1`（头纱，`_20` face 槽已带物理版）和 `辫子花`（发辫，
+  `_20` hair 槽的 Hair_Lb/Rb 链覆盖同区域）也进了 manifest DROP，
+  否则刚性件叠在物理层上又是"两层头发"。判断法：PMX 逐材质 dump
+  顶点 z 范围，和 `_20` 子网格覆盖区重叠的归 DROP。
 - 重建的发子网格要 `mesh.normals_make_consistent(inside=False)` 统一法线朝外，
   from_pydata 重建的绕序不一致会导致游戏内大片发暗。
 - **武器挂点 = `L_Palm`/`R_Palm` 骨**：原版里昂手指全绑 Palm（3251 顶点），

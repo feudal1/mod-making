@@ -429,6 +429,33 @@ align_arm_bones("R_")
 SHRINK_K = FIT_K
 print("SHRINK_K bones", round(FIT_K, 4))
 
+# 鞋底修复（历史 commit 3e44b6b）：鞋底/鞋帮顶点上挂着的 Thigh/Shin 混合权重
+# 收干净到 Foot——只改权重不动几何，修 Leon 腿型比例下脚掌向前拉长变形。
+def set_only(v, name):
+    for g in list(v.groups):
+        char.vertex_groups[g.group].remove([v.index])
+    vg = char.vertex_groups.get(name) or char.vertex_groups.new(name=name)
+    vg.add([v.index], 1.0, "REPLACE")
+
+moved_boot = 0
+mw_char = char.matrix_world
+for v in char.data.vertices:
+    p = mw_char @ v.co
+    if p.z > 0.16:
+        continue
+    domn = dominant_name(v)
+    side = "L_" if domn.startswith("L_") else "R_" if domn.startswith("R_") else ""
+    if not side:
+        continue
+    is_leg = "Thigh" in domn or "Shin" in domn
+    # 鞋底前掌（y<0）主导是 Foot/Toe 但仍挂小腿混合权重的顶点也要收干净
+    is_sole = p.y < 0.0 and ("Foot" in domn or "Toe" in domn)
+    if not is_leg and not is_sole:
+        continue
+    set_only(v, side + "Foot")
+    moved_boot += 1
+print("BOOT_FIX", moved_boot)
+
 dom2 = collections.Counter(dominant_name(v) for v in char.data.vertices)
 print("DOMINANT2", dom2.most_common(14))
 arm_w = {n: c for n, c in sorted(dom2.items()) if n[:2] in ("L_", "R_") and any(k in n for k in ("Shoulder", "Arm", "Hand", "Thumb", "Index", "Middle", "Ring", "Pinky"))}
