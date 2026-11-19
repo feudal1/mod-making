@@ -95,6 +95,7 @@ def match_bone(name):
         return cand if cand in CORE else suffix
     return None
 
+#@STAGE 1 导入donor骨架+PMX网格
 bpy.ops.wm.read_homefile(use_factory_startup=True)
 bpy.ops.preferences.addon_enable(module="RE-Mesh-Editor-main")
 bpy.ops.preferences.addon_enable(module="mmd_tools")
@@ -141,6 +142,7 @@ while char.data.shape_keys:
     char.shape_key_remove(char.data.shape_keys.key_blocks[0])
 bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
 
+#@STAGE 2 缩放居中1.55m
 zs = sorted((char.matrix_world @ v.co).z for v in char.data.vertices)
 n = max(1, int(len(zs) * 0.002))
 factor = TARGET_H / max(1e-4, zs[-n] - zs[n])
@@ -165,6 +167,7 @@ bpy.context.view_layer.objects.active = char
 bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 print("HEIGHT", max(v.co.z for v in char.data.vertices) - min(v.co.z for v in char.data.vertices))
 
+#@STAGE 3 骨名映射(纯映射表)
 cache = {}
 def resolve(bone):
     if bone is None:
@@ -188,6 +191,7 @@ for b in pmx_arm.data.bones:
 used = collections.Counter(bone_map.values())
 print("BONE_MAP", used.most_common(10))
 
+#@STAGE 4 袖骨阵入骨架(加骨)
 # 袖骨阵：PMX 的 袖AA_r_c.[LR]（16行×7列/侧）原样收进 RE4 骨架。
 # 行0挂腕骨（resolve→UpperArm，锚点在肘旁），行间父子成链——游戏 chain
 # 物理沿父链解算，挂袖才有裙摆同款垂摆，不再整片死绑上臂。
@@ -215,6 +219,7 @@ for _s in "LR":
 bpy.ops.object.mode_set(mode="OBJECT")
 print("SLV_BONES", _slv_new)
 
+#@STAGE 5 权重转移到RE4骨(只改权重)
 IGNORE = {"mmd_edge_scale", "mmd_vertex_order"}
 vg_names = [g.name for g in char.vertex_groups]
 vg_to = []
@@ -285,54 +290,55 @@ while len(char.data.uv_layers) > 1:
     char.data.uv_layers.remove(victim)
 print("UVS", [uv.name for uv in char.data.uv_layers])
 
-def align_arm(side):
-    keys = ("UpperArm", "Forearm", "Hand", "Thumb", "Index", "Middle", "Ring", "Pinky")
-    idxs = []
-    for v in char.data.vertices:
-        if not v.groups:
-            continue
-        best = max(v.groups, key=lambda g: g.weight)
-        if best.group >= len(char.vertex_groups):
-            continue
-        n = char.vertex_groups[best.group].name
-        if n.startswith(side) and any(k in n for k in keys):
-            idxs.append(v.index)
-    if len(idxs) < 80:
-        print("ARM_SKIP", side, len(idxs))
-        return
-    pivot = arm.matrix_world @ arm.data.bones[f"{side}UpperArm"].head_local
-    target = arm.matrix_world @ arm.data.bones[f"{side}Hand"].head_local
-    hands = [i for i in idxs if "Hand" in dominant_name(char.data.vertices[i])]
-    if len(hands) < 10:
-        hands = idxs
-    cur = sum((char.data.vertices[i].co for i in hands), Vector()) / len(hands) - pivot
-    dst = target - pivot
-    if cur.length < 1e-4 or dst.length < 1e-4:
-        return
-    # 只绕前后轴，在身体侧面把胳膊抬到和手骨同一高度，避免从胸前绕过去。
-    delta = math.atan2(dst.x, dst.z) - math.atan2(cur.x, cur.z)
-    while delta > math.pi:
-        delta -= math.tau
-    while delta < -math.pi:
-        delta += math.tau
-    print(f"ARM {side} verts {len(idxs)} deg {delta*57.3:.1f}")
-    rot = Matrix.Rotation(delta, 4, "Y")
-    for i in idxs:
-        co = char.data.vertices[i].co
-        char.data.vertices[i].co = pivot + rot @ (co - pivot)
-    cur = sum((char.data.vertices[i].co for i in hands), Vector()) / len(hands) - pivot
-    reach = dst.length / max(1e-4, cur.length)
-    print(f"ARM {side} reach {reach:.3f}")
-    if abs(reach - 1.0) < 0.02:
-        return
-    for i in idxs:
-        co = char.data.vertices[i].co
-        char.data.vertices[i].co = pivot + (co - pivot) * reach
-
+#@STAGE 6 骨骼适配模型(只动骨骼,网格保持PMX原样)
 FIT_K = 1.0
 
-def fit_to_skeleton():
-    """先把头脚贴到骨头上，记下拉长倍数。后面网格和外部骨架按同一个倍数缩回去。"""
+def bone_pos(name, tail=False):
+    b = arm.data.bones[name]
+    return arm.matrix_world @ (b.tail_local if tail else b.head_local)
+
+def dominant_name(v):
+    if not v.groups:
+        return "Hip"
+    g = max(v.groups, key=lambda x: x.weight)
+    return char.vertex_groups[g.group].name
+
+def _edit_bones():
+    bpy.context.view_layer.objects.active = arm
+    arm.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = arm.data.edit_bones
+    for b in eb:
+        if not b.name.startswith("Slv"):
+            b.use_connect = False
+    return eb
+
+def _end_edit():
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.context.view_layer.update()
+
+def _move_bones(eb, fn):
+    """对每根非Slv骨的 head/tail 应用世界坐标变换 fn(w)->w'。"""
+    mw = arm.matrix_world
+    winv = mw.inverted()
+    for b in eb:
+        if b.name.startswith("Slv"):
+            continue
+        for attr in ("head", "tail"):
+            setattr(b, attr, winv @ fn(mw @ getattr(b, attr)))
+
+def _bone_subtree(eb, root):
+    out, stack = [], [eb[root]]
+    while stack:
+        b = stack.pop()
+        if b.name.startswith("Slv"):
+            continue  # 袖骨阵钉在网格原位，不跟臂骨变换
+        out.append(b)
+        stack.extend(b.children)
+    return out
+
+def fit_bones_to_mesh():
+    """旧版拉网格贴骨。骨骼版：非Slv骨绕足点按比例缩到模型身高，Y深度按高度插值平移。网格保持PMX原样。"""
     global FIT_K
     def cent(pred):
         pts = [v.co.copy() for v in char.data.vertices if pred(dominant_name(v))]
@@ -352,69 +358,82 @@ def fit_to_skeleton():
     foot_z = foot_c.z if foot_c is not None else min(v.co.z for v in char.data.vertices)
     mesh_span = max(0.2, head_c.z - foot_z)
     bone_span = max(0.2, head_b.z - foot_b.z)
-    scale = bone_span / mesh_span
-    FIT_K = scale
-    for v in char.data.vertices:
-        v.co.x *= scale
-        v.co.y *= scale
-        v.co.z = foot_b.z + (v.co.z - foot_z) * scale
-    bpy.context.view_layer.update()
+    FIT_K = mesh_span / bone_span
+    fb = foot_b
+    eb = _edit_bones()
+    _move_bones(eb, lambda w: Vector((
+        fb.x + (w.x - fb.x) * FIT_K,
+        fb.y + (w.y - fb.y) * FIT_K,
+        fb.z + (w.z - fb.z) * FIT_K)))
+    _end_edit()
+    # Y 深度：骨 y 平移贴网格（骨→网格方向，与旧版相反）
     head_c = cent(lambda n: n in ("Head", "Neck_0", "Neck_1"))
     hip_c = cent(lambda n: n == "Hip")
     foot_c = cent(lambda n: n in ("L_Foot", "R_Foot", "L_Toe", "R_Toe"))
+    head_b = bone_pos("Head")
+    hip_b = bone_pos("Hip")
+    foot_b = (bone_pos("L_Foot") + bone_pos("R_Foot")) * 0.5
     z0, z1 = hip_c.z, head_c.z
-    dy0 = hip_b.y - hip_c.y
-    dy1 = head_b.y - head_c.y
+    dy0 = hip_c.y - hip_b.y
+    dy1 = head_c.y - head_b.y
     span = z1 - z0 if abs(z1 - z0) > 1e-4 else 1.0
-    foot_y = foot_b.y
-    dy_foot = (foot_y - foot_c.y) if foot_c is not None else dy0
+    dy_foot = (foot_c.y - foot_b.y) if foot_c is not None else dy0
     z_foot = foot_c.z if foot_c is not None else foot_b.z
     span_leg = z0 - z_foot if abs(z0 - z_foot) > 1e-4 else 1.0
-    for v in char.data.vertices:
-        if v.co.z <= z0:
-            t = max(0.0, min(1.0, (v.co.z - z_foot) / span_leg))
-            v.co.y += dy_foot * (1.0 - t) + dy0 * t
+
+    def _shift(w):
+        if w.z <= z0:
+            t = max(0.0, min(1.0, (w.z - z_foot) / span_leg))
+            w.y += dy_foot * (1.0 - t) + dy0 * t
         else:
-            t = max(0.0, min(1.0, (v.co.z - z0) / span))
-            v.co.y += dy0 * (1.0 - t) + dy1 * t
-    head_c = cent(lambda n: n in ("Head", "Neck_0", "Neck_1"))
-    hip_c = cent(lambda n: n == "Hip")
-    print(f"FIT scale {scale:.3f} arm {tuple(round(x, 3) for x in arm.scale)} head {head_c.y:.3f},{head_c.z:.3f} bone {head_b.y:.3f},{head_b.z:.3f} hip {hip_c.y:.3f},{hip_c.z:.3f} bone {hip_b.y:.3f},{hip_b.z:.3f}")
+            t = max(0.0, min(1.0, (w.z - z0) / span))
+            w.y += dy0 * (1.0 - t) + dy1 * t
+        return w
 
-def bone_pos(name, tail=False):
-    b = arm.data.bones[name]
-    return arm.matrix_world @ (b.tail_local if tail else b.head_local)
+    eb = _edit_bones()
+    _move_bones(eb, _shift)
+    _end_edit()
+    print(f"FIT_BONES k {FIT_K:.3f} hip_dy {dy0:.4f} head_dy {dy1:.4f}")
 
-def dominant_name(v):
-    if not v.groups:
-        return "Hip"
-    g = max(v.groups, key=lambda x: x.weight)
-    return char.vertex_groups[g.group].name
+def align_arm_bones(side):
+    """旧版 align_arm 转网格顶点。骨骼版：转 UpperArm 子链对准模型手臂方向，
+    再按 reach 沿轴缩下游骨长度。Slv 袖骨阵不动。"""
+    ua, hd = f"{side}UpperArm", f"{side}Hand"
+    ids_hand = [v.index for v in char.data.vertices
+                if dominant_name(v).startswith(side) and "Hand" in dominant_name(v)]
+    if len(ids_hand) < 10:
+        print("ARM_SKIP", side, len(ids_hand))
+        return
+    pivot = bone_pos(ua)
+    wrist = sum((char.matrix_world @ char.data.vertices[i].co for i in ids_hand), Vector()) / len(ids_hand)
+    cur = bone_pos(hd) - pivot
+    dst = wrist - pivot
+    if cur.length < 1e-4 or dst.length < 1e-4:
+        return
+    mw, winv = arm.matrix_world, arm.matrix_world.inverted()
+    quat = cur.rotation_difference(dst)
+    R = quat.to_matrix()
+    print(f"ARM_BONE {side} deg {quat.angle * 57.3:.1f}")
+    eb = _edit_bones()
+    for b in _bone_subtree(eb, ua):
+        for attr in ("head", "tail"):
+            setattr(b, attr, winv @ (pivot + R @ (mw @ getattr(b, attr) - pivot)))
+    _end_edit()
+    reach = dst.length / max(1e-4, cur.length)
+    print(f"ARM_BONE {side} reach {reach:.3f}")
+    if abs(reach - 1.0) < 0.02:
+        return
+    eb = _edit_bones()
+    for b in _bone_subtree(eb, ua):
+        if b.name == ua:
+            continue  # UA 头（肩点）固定，只缩下游
+        for attr in ("head", "tail"):
+            setattr(b, attr, winv @ (pivot + (mw @ getattr(b, attr) - pivot) * reach))
+    _end_edit()
 
-fit_to_skeleton()
-align_arm("L_")
-align_arm("R_")
-
-def shrink_applied(target_h=1.62):
-    """网格和骨架一起缩到目标身高，再把缩放应用进骨骼，导出时物体缩放仍是 1。"""
-    zs = [v.co.z for v in char.data.vertices]
-    current = max(zs) - min(zs)
-    k = target_h / max(0.2, current)
-    for v in char.data.vertices:
-        v.co *= k
-    arm.scale = tuple(x * k for x in arm.scale)
-    bpy.context.view_layer.update()
-    bpy.ops.object.select_all(action="DESELECT")
-    bpy.context.view_layer.objects.active = arm
-    arm.select_set(True)
-    if arm.data.users > 1:
-        arm.data = arm.data.copy()
-    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    bpy.context.view_layer.update()
-    head = bone_pos("Head")
-    top = max(v.co.z for v in char.data.vertices) - min(v.co.z for v in char.data.vertices)
-    print(f"SHRINK k {k:.4f} arm {tuple(round(x, 3) for x in arm.scale)} head {head.z:.3f} mesh_h {top:.3f}")
-    return k
+fit_bones_to_mesh()
+align_arm_bones("L_")
+align_arm_bones("R_")
 
 SHRINK_K = 1.0
 SEATED_BONES = []
@@ -543,17 +562,15 @@ def seat_hands():
         for names in chains:
             seat_finger(names)
 
+#@STAGE 7 转肘摆指+缩回+送手(改骨骼rest)
 rotate_elbow("L_")
 rotate_elbow("R_")
 seat_hands()
 SEATED_BONES.extend(["L_Forearm", "R_Forearm"])
-# 网格已被拉到里昂身高。顶点、网格骨架、外部骨架用同一个倍数缩回，游戏才不会再拉长。
-if FIT_K > 1.01:
-    zs_now = [v.co.z for v in char.data.vertices]
-    current_h = max(zs_now) - min(zs_now)
-    SHRINK_K = shrink_applied(current_h / FIT_K)
-else:
-    print("SHRINK skipped fit", round(FIT_K, 4))
+# 骨骼版：骨架在 stage6 已按 FIT_K 缩进骨数据（绕足点世界缩放≈局部平移同倍缩），
+# 外部 skeleton.5 的平移按同倍缩即可。网格从头到尾不动。
+SHRINK_K = FIT_K
+print("SHRINK_K bones", round(FIT_K, 4))
 
 # 握枪动作会写死 Wep 的位移，改武器骨游戏里不动。把手和手指沿枪的方向送出 5cm。
 GUN_REACH = {
@@ -631,6 +648,7 @@ print("DOMINANT2", dom2.most_common(14))
 arm_w = {n: c for n, c in sorted(dom2.items()) if n[:2] in ("L_", "R_") and any(k in n for k in ("Shoulder", "Arm", "Hand", "Thumb", "Index", "Middle", "Ring", "Pinky"))}
 print("ARM_WEIGHTS", arm_w)
 
+#@STAGE 8 预览渲染+材质拆分图集
 def render_pose(path, poses, view="front"):
     probe = char.copy()
     probe.data = char.data.copy()
@@ -901,35 +919,9 @@ for _name, _objs in by_name.items():
                     _o.vertex_groups[_g.group].add([_v.index], 0.0, "REPLACE")
         _moved += 1
     print("HEAD_REBIND", _name, _moved)
-# 袖口改绑前臂：body 袖顶点在肘下游（沿前臂轴投影）原绑死 UpperArm，
-# 折肘时袖子不跟前臂、前臂穿袖。t≥-3cm 全量 Forearm（含肘后挂袖上沿白边），
-# -3~-14cm 线性衰减到 0——渐变铺满整个挂袖深度，近肘摆动多深处摆动少，
-# 不能像陡坡一样整片刚转（会把肩部白布撕扯变形）；REPLACE
-# （负值 ADD 在 Blender 不减权重——会导出成 UA/FA 各半）。
-_body = by_name.get("body", [None])[0]
-if _body is not None:
-    for _side in ("L", "R"):
-        _elbow = arm.matrix_world @ arm.data.bones[_side + "_Forearm"].head_local
-        _axis = (arm.matrix_world @ arm.data.bones[_side + "_Hand"].head_local - _elbow).normalized()
-        _fa = _body.vertex_groups.get(_side + "_Forearm") or _body.vertex_groups.new(name=_side + "_Forearm")
-        _ua = _body.vertex_groups.get(_side + "_UpperArm")
-        if _ua is None:
-            continue
-        _moved = 0
-        for _v in _body.data.vertices:
-            _t = ((_body.matrix_world @ _v.co) - _elbow).dot(_axis)
-            _w = 1.0 if _t >= -0.03 else max(0.0, (_t + 0.14) / 0.11)
-            if _w <= 0:
-                continue
-            _uaw = sum(g.weight for g in _v.groups if g.group == _ua.index)
-            _faw = sum(g.weight for g in _v.groups if g.group == _fa.index)
-            if _uaw < 1e-4:
-                continue
-            _take = _uaw * _w
-            _fa.add([_v.index], _faw + _take, "REPLACE")
-            _ua.add([_v.index], max(0.0, _uaw - _take), "REPLACE")
-            _moved += 1
-        print("SLEEVE_ELBOW", _side, _moved)
+# 袖权重不动：挂袖布料在 Slv 骨阵上走链物理，紧袖是 PMX 原绑（ひじ→Forearm）。
+# 之前的袖口重绑补丁已撤——网格/权重保持 PMX 原样，修正全部走骨骼。
+#@STAGE 9 槽位合并+导出骨架+部署
 order = ["body", "metal2", "hei", "dress2", "jin", "yifu"]
 # 缺的槽补一个藏在 Hip 里的退化三角——材质表必须恒为 6 项，
 # 少于 mdf 的材质数会导致整个 mdf 不绑定、全模型黑（v3 实测）
