@@ -867,9 +867,9 @@ for _name, _objs in by_name.items():
                     _o.vertex_groups[_g.group].add([_v.index], 0.0, "REPLACE")
         _moved += 1
     print("HEAD_REBIND", _name, _moved)
-# 袖口改绑前臂：body 袖顶点在肘下游（沿前臂轴投影 t>-2cm）原绑死 UpperArm，
-# 折肘时袖子不跟前臂、前臂穿袖。2cm 渐变带内 UA 权重按 w 转给 Forearm（REPLACE，
-# 负值 ADD 在 Blender 不减权重——会导出成 UA/FA 各半）。
+# 袖口改绑前臂：body 袖顶点在肘下游（沿前臂轴投影）原绑死 UpperArm，
+# 折肘时袖子不跟前臂、前臂穿袖。渐变带 t∈[-3.5cm,+0.5cm]，肘前 5mm 起全量
+# Forearm（REPLACE，负值 ADD 在 Blender 不减权重——会导出成 UA/FA 各半）。
 _body = by_name.get("body", [None])[0]
 if _body is not None:
     for _side in ("L", "R"):
@@ -882,7 +882,7 @@ if _body is not None:
         _moved = 0
         for _v in _body.data.vertices:
             _t = ((_body.matrix_world @ _v.co) - _elbow).dot(_axis)
-            _w = min(1.0, max(0.0, (_t + 0.02) / 0.04))
+            _w = min(1.0, max(0.0, (_t + 0.035) / 0.04))
             if _w <= 0:
                 continue
             _uaw = sum(g.weight for g in _v.groups if g.group == _ua.index)
