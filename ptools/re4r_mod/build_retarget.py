@@ -3,7 +3,7 @@
 不传参数时用下面的菲谢尔默认路径。传参仍是：
 blender --background --python build_retarget.py -- donor.mesh pmx out.mesh manifest.json rest.png
 """
-import bpy, os, sys, json, collections, math, shutil, subprocess
+import bpy, os, sys, json, collections, math, shutil, subprocess, re
 from mathutils import Matrix, Quaternion, Vector
 
 DEFAULTS = [
@@ -70,9 +70,16 @@ def side_of(name):
         return "R_"
     return ""
 
+SLV_RE = re.compile(r"袖AA_(\d+)_(\d+)\.([LR])$")
+
+
 def match_bone(name):
     low = name.lower()
     side = side_of(name)
+    m = SLV_RE.match(name)
+    if m:
+        # 挂袖骨阵不压扁：保留为 Slv{L,R}_r_c 附加骨，靠 chain 物理驱动
+        return f"Slv{m.group(3)}_{int(m.group(1))}_{m.group(2)}"
     if "hair" in low or "髪" in name:
         return "Neck_1"
     if "sleeve" in low or "肩C" in name or "肩Ｃ" in name:
@@ -180,6 +187,33 @@ for b in pmx_arm.data.bones:
     bone_map[b.name] = resolve(b)
 used = collections.Counter(bone_map.values())
 print("BONE_MAP", used.most_common(10))
+
+# 袖骨阵：PMX 的 袖AA_r_c.[LR]（16行×7列/侧）原样收进 RE4 骨架。
+# 行0挂腕骨（resolve→UpperArm，锚点在肘旁），行间父子成链——游戏 chain
+# 物理沿父链解算，挂袖才有裙摆同款垂摆，不再整片死绑上臂。
+_arm_winv = arm.matrix_world.inverted()
+bpy.context.view_layer.objects.active = arm
+bpy.ops.object.mode_set(mode="EDIT")
+_eb = arm.data.edit_bones
+_slv_new = 0
+for _s in "LR":
+    for _r in range(16):
+        for _c in range(7):
+            _pb = pmx_arm.data.bones.get(f"袖AA_{_r}_{_c}.{_s}")
+            _name = f"Slv{_s}_{_r}_{_c}"
+            if _pb is None or _name in _eb:
+                continue
+            _nb = _eb.new(_name)
+            _nb.head = _arm_winv @ (pmx_arm.matrix_world @ _pb.head_local)
+            _nb.tail = _arm_winv @ (pmx_arm.matrix_world @ _pb.tail_local)
+            if _r > 0:
+                _nb.parent = _eb[f"Slv{_s}_{_r - 1}_{_c}"]
+            else:
+                _pn = resolve(_pb.parent) if _pb.parent else None
+                _nb.parent = _eb.get(_pn) or _eb[f"{_s}_UpperArm"]
+            _slv_new += 1
+bpy.ops.object.mode_set(mode="OBJECT")
+print("SLV_BONES", _slv_new)
 
 IGNORE = {"mmd_edge_scale", "mmd_vertex_order"}
 vg_names = [g.name for g in char.vertex_groups]
@@ -1000,7 +1034,7 @@ skel_out = os.path.join(os.path.dirname(OUT), "cha000.skeleton.5")
 if (not os.path.isfile(skel_orig)) or os.path.getsize(skel_orig) != os.path.getsize(skel_src):
     shutil.copy2(skel_src, skel_orig)
 sys.path.append(r"C:\Users\Administrator\AppData\Roaming\Blender Foundation\Blender\4.5\scripts\addons\RE-Mesh-Editor-main")
-from modules.fbxskel.file_re_fbxskel import readFBXSkel, writeFBXSkel
+from modules.fbxskel.file_re_fbxskel import readFBXSkel, writeFBXSkel, BoneEntry
 skel = readFBXSkel(skel_orig)
 for bone in skel.boneEntryList:
     bone.translation = tuple(c * SHRINK_K for c in bone.translation)
@@ -1029,6 +1063,31 @@ for bone in skel.boneEntryList:
     bone.translation = loc
     bone.rotation = rot
     print(f"SEAT_SKEL {bone.boneName} {tuple(round(c, 4) for c in loc)}")
+# 袖骨阵 BoneEntry：父先子后，局部变换同 seated_locals 的 -90°X 骨架空间
+_slv_data = arm.data.copy()
+_slv_data.transform(Matrix.Rotation(math.radians(-90.0), 4, "X") @ arm.matrix_world)
+_sidx = {e.boneName: i for i, e in enumerate(skel.boneEntryList)}
+_slv_added = 0
+for _s in "LR":
+    for _r in range(16):
+        for _c in range(7):
+            _n = f"Slv{_s}_{_r}_{_c}"
+            if _n in _sidx or _n not in _slv_data.bones:
+                continue
+            _b = _slv_data.bones[_n]
+            _p = _b.parent
+            _e = BoneEntry()
+            _e.boneName = _n
+            _e.parentIndex = _sidx[_p.name]
+            _m2 = (_p.matrix_local.inverted() @ _b.matrix_local) if _p else _b.matrix_local
+            _l, _q, _ = _m2.decompose()
+            _e.translation = tuple(_l)
+            _e.rotation = (_q.x, _q.y, _q.z, _q.w)
+            skel.boneEntryList.append(_e)
+            _sidx[_n] = len(skel.boneEntryList) - 1
+            _slv_added += 1
+bpy.data.armatures.remove(_slv_data)
+print("SLV_SKEL", _slv_added)
 writeFBXSkel(skel, skel_out)
 hip = next(b for b in skel.boneEntryList if b.boneName == "Hip")
 print("SKEL", os.path.getsize(skel_out), "k", round(SHRINK_K, 4), "Hip", tuple(round(c, 4) for c in hip.translation))
