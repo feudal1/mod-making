@@ -16,7 +16,6 @@ DEFAULTS = [
 DONOR, PMX, OUT, MANIFEST, PNG = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else DEFAULTS
 SKEL_SRC = r"E:\mod_make\RE4_Fischl\guide_run\DuskJianghu\natives\STM\_Chainsaw\Character\ch\cha0\cha000.skeleton.5"
 GAME_CHA = r"G:\SteamLibrary\steamapps\common\RESIDENT EVIL 4  BIOHAZARD RE4\natives\STM\_Chainsaw\Character\ch\cha0"
-TARGET_H = 1.55
 CORE = {
     "Hip", "Spine_0", "Spine_1", "Spine_2", "Neck_0", "Neck_1", "Head",
     "L_Shoulder", "L_UpperArm", "L_Forearm", "L_Hand",
@@ -142,32 +141,7 @@ while char.data.shape_keys:
     char.shape_key_remove(char.data.shape_keys.key_blocks[0])
 bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
 
-#@STAGE 2 缩放居中1.55m
-zs = sorted((char.matrix_world @ v.co).z for v in char.data.vertices)
-n = max(1, int(len(zs) * 0.002))
-factor = TARGET_H / max(1e-4, zs[-n] - zs[n])
-char.scale *= factor
-pmx_arm.scale *= factor
-bpy.context.view_layer.objects.update()
-zs = [(char.matrix_world @ v.co).z for v in char.data.vertices]
-xs = [(char.matrix_world @ v.co).x for v in char.data.vertices]
-ys = [(char.matrix_world @ v.co).y for v in char.data.vertices]
-dx = -((min(xs) + max(xs)) / 2)
-dy = -((min(ys) + max(ys)) / 2)
-dz = -min(zs)
-for o in (char, pmx_arm):
-    o.location.x += dx
-    o.location.y += dy
-    o.location.z += dz
-bpy.context.view_layer.objects.update()
-bpy.ops.object.select_all(action="DESELECT")
-char.select_set(True)
-pmx_arm.select_set(True)
-bpy.context.view_layer.objects.active = char
-bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-print("HEIGHT", max(v.co.z for v in char.data.vertices) - min(v.co.z for v in char.data.vertices))
-
-#@STAGE 3 骨名映射(纯映射表)
+#@STAGE 2 骨名映射(建映射)
 cache = {}
 def resolve(bone):
     if bone is None:
@@ -191,7 +165,7 @@ for b in pmx_arm.data.bones:
 used = collections.Counter(bone_map.values())
 print("BONE_MAP", used.most_common(10))
 
-#@STAGE 4 袖骨阵入骨架(加骨)
+#@STAGE 3 袖骨阵入骨架(加骨)
 # 袖骨阵：PMX 的 袖AA_r_c.[LR]（16行×7列/侧）原样收进 RE4 骨架。
 # 行0挂腕骨（resolve→UpperArm，锚点在肘旁），行间父子成链——游戏 chain
 # 物理沿父链解算，挂袖才有裙摆同款垂摆，不再整片死绑上臂。
@@ -219,7 +193,7 @@ for _s in "LR":
 bpy.ops.object.mode_set(mode="OBJECT")
 print("SLV_BONES", _slv_new)
 
-#@STAGE 5 权重转移到RE4骨(只改权重)
+#@STAGE 4 权重转移到RE4骨(只改权重)
 IGNORE = {"mmd_edge_scale", "mmd_vertex_order"}
 vg_names = [g.name for g in char.vertex_groups]
 vg_to = []
@@ -290,7 +264,7 @@ while len(char.data.uv_layers) > 1:
     char.data.uv_layers.remove(victim)
 print("UVS", [uv.name for uv in char.data.uv_layers])
 
-#@STAGE 6 骨骼适配模型(只动骨骼,网格保持PMX原样)
+#@STAGE 5 骨骼适配模型(只动骨骼,网格保持PMX原样)
 FIT_K = 1.0
 
 def bone_pos(name, tail=False):
@@ -338,10 +312,12 @@ def _bone_subtree(eb, root):
     return out
 
 def fit_bones_to_mesh():
-    """旧版拉网格贴骨。骨骼版：非Slv骨绕足点按比例缩到模型身高，Y深度按高度插值平移。网格保持PMX原样。"""
+    """骨骼版：骨阵先平移到网格脚底/中心，再绕脚点缩到模型身高，Y深度按高度插值平移。
+    网格保持PMX原样（含原生大小和位置）。"""
     global FIT_K
+    mw = char.matrix_world
     def cent(pred):
-        pts = [v.co.copy() for v in char.data.vertices if pred(dominant_name(v))]
+        pts = [mw @ v.co for v in char.data.vertices if pred(dominant_name(v))]
         if len(pts) < 30:
             return None
         return sum(pts, Vector()) / len(pts)
@@ -355,11 +331,24 @@ def fit_bones_to_mesh():
     head_b = bone_pos("Head")
     hip_b = bone_pos("Hip")
     foot_b = (bone_pos("L_Foot") + bone_pos("R_Foot")) * 0.5
-    foot_z = foot_c.z if foot_c is not None else min(v.co.z for v in char.data.vertices)
+    foot_z = foot_c.z if foot_c is not None else min((mw @ v.co).z for v in char.data.vertices)
     mesh_span = max(0.2, head_c.z - foot_z)
     bone_span = max(0.2, head_b.z - foot_b.z)
     FIT_K = mesh_span / bone_span
-    fb = foot_b
+    # 平移骨阵到网格：脚点对脚点；无脚部权重退回包围盒中心/最低点
+    if foot_c is not None:
+        shift = Vector((foot_c.x - foot_b.x, foot_c.y - foot_b.y, foot_z - foot_b.z))
+    else:
+        xs = [(mw @ v.co).x for v in char.data.vertices]
+        ys = [(mw @ v.co).y for v in char.data.vertices]
+        shift = Vector((((min(xs) + max(xs)) / 2) - foot_b.x,
+                        ((min(ys) + max(ys)) / 2) - foot_b.y,
+                        min((mw @ v.co).z for v in char.data.vertices) - foot_b.z))
+    print(f"FIT_SHIFT {tuple(round(c, 4) for c in shift)}")
+    eb = _edit_bones()
+    _move_bones(eb, lambda w, s=shift: w + s)
+    _end_edit()
+    fb = foot_b + shift
     eb = _edit_bones()
     _move_bones(eb, lambda w: Vector((
         fb.x + (w.x - fb.x) * FIT_K,
@@ -445,7 +434,7 @@ print("DOMINANT2", dom2.most_common(14))
 arm_w = {n: c for n, c in sorted(dom2.items()) if n[:2] in ("L_", "R_") and any(k in n for k in ("Shoulder", "Arm", "Hand", "Thumb", "Index", "Middle", "Ring", "Pinky"))}
 print("ARM_WEIGHTS", arm_w)
 
-#@STAGE 7 预览渲染+材质拆分图集
+#@STAGE 6 预览渲染+材质拆分图集
 def render_pose(path, poses, view="front"):
     probe = char.copy()
     probe.data = char.data.copy()
@@ -718,7 +707,7 @@ for _name, _objs in by_name.items():
     print("HEAD_REBIND", _name, _moved)
 # 袖权重不动：挂袖布料在 Slv 骨阵上走链物理，紧袖是 PMX 原绑（ひじ→Forearm）。
 # 之前的袖口重绑补丁已撤——网格/权重保持 PMX 原样，修正全部走骨骼。
-#@STAGE 8 槽位合并+导出骨架+部署
+#@STAGE 7 槽位合并+导出骨架+部署
 order = ["body", "metal2", "hei", "dress2", "jin", "yifu"]
 # 缺的槽补一个藏在 Hip 里的退化三角——材质表必须恒为 6 项，
 # 少于 mdf 的材质数会导致整个 mdf 不绑定、全模型黑（v3 实测）
@@ -772,6 +761,12 @@ def ensure_uv2(obj):
 
 # 指南：和能显示贴图的网格一样，只留一套 UV，不加顶点色。
 print("UVS_EXPORT", [(o.name, len(o.data.uv_layers)) for o in slots])
+# 对象矩阵烘平：纯坐标重定基，几何零变化（PMX导入残留的对象变换归一，导出写局部坐标才不错位）
+bpy.ops.object.select_all(action="DESELECT")
+for _o in coll.objects:
+    _o.select_set(True)
+bpy.context.view_layer.objects.active = slots[0]
+bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 res = bpy.ops.re_mesh.exportfile(filepath=OUT, targetCollection=coll.name, exportAllLODs=False, useBlenderMaterialName=False)
 print("EXPORT", res, os.path.getsize(OUT) if os.path.isfile(OUT) else 0)
