@@ -435,220 +435,17 @@ fit_bones_to_mesh()
 align_arm_bones("L_")
 align_arm_bones("R_")
 
-SHRINK_K = 1.0
-SEATED_BONES = []
-
-def rotate_elbow(side):
-    """绕肘关节转动前臂骨，让手掌骨落到模型手掌上。不改手部顶点。"""
-    elbow_name = f"{side}Forearm"
-    hand_name = f"{side}Hand"
-    ids = [v.index for v in char.data.vertices if dominant_name(v) == hand_name]
-    if len(ids) < 20 or elbow_name not in arm.data.bones:
-        print("ELBOW_SKIP", side, len(ids))
-        return
-    elbow = bone_pos(elbow_name)
-    hand = bone_pos(hand_name)
-    palm = sum((char.data.vertices[i].co for i in ids), Vector()) / len(ids)
-    cur = hand - elbow
-    dst = palm - elbow
-    if cur.length < 1e-4 or dst.length < 1e-4:
-        return
-    quat = cur.rotation_difference(dst)
-    deg = quat.angle * 57.2958
-    print(f"ELBOW {side} deg {deg:.2f} gap {(hand - palm).length:.4f}")
-    if deg < 0.4:
-        return
-    rot = quat.to_matrix().to_4x4()
-    world = Matrix.Translation(elbow) @ rot @ Matrix.Translation(-elbow)
-    local = arm.matrix_world.inverted() @ world @ arm.matrix_world
-    bpy.context.view_layer.objects.active = arm
-    arm.select_set(True)
-    bpy.ops.object.mode_set(mode="EDIT")
-    eb = arm.data.edit_bones
-    bones = [eb[elbow_name]]
-    stack = list(eb[elbow_name].children)
-    while stack:
-        bone = stack.pop()
-        bones.append(bone)
-        stack.extend(list(bone.children))
-    for bone in bones:
-        bone.use_connect = False
-    for bone in bones:
-        bone.transform(local, scale=False, roll=True)
-    bpy.ops.object.mode_set(mode="OBJECT")
-    bpy.context.view_layer.update()
-    print(f"ELBOW {side} after {(bone_pos(hand_name) - palm).length:.4f}")
-
-# 手枪挂在 Hand_end → Wep 上，跟着前臂一起转。先把掌骨转到掌心，枪才会落进手里。
-
-def finger_centroid(name):
-    """丢掉离中位太远的权重，避免手套把指骨拉走。"""
-    pts = [v.co.copy() for v in char.data.vertices if dominant_name(v) == name]
-    if len(pts) < 8:
-        return None
-    xs = sorted(p.x for p in pts)
-    ys = sorted(p.y for p in pts)
-    zs = sorted(p.z for p in pts)
-    mid = len(pts) // 2
-    center = Vector((xs[mid], ys[mid], zs[mid]))
-    near = [p for p in pts if (p - center).length < 0.04]
-    use = near if len(near) >= 8 else pts
-    return sum(use, Vector()) / len(use)
-
-def seat_finger(names):
-    """不挪顶点，也不改指骨朝向。只把骨节平移到模型上，弯曲轴仍是游戏原来的。"""
-    cents = []
-    for name in names:
-        if name not in arm.data.bones:
-            print("FINGER_MISSING", name)
-            return
-        cen = finger_centroid(name)
-        if cen is None:
-            print("FINGER_SKIP", name)
-            return
-        cents.append(arm.matrix_world.inverted() @ char.matrix_world @ cen)
-    bpy.context.view_layer.objects.active = arm
-    arm.select_set(True)
-    bpy.ops.object.mode_set(mode="EDIT")
-    eb = arm.data.edit_bones
-    for name in names:
-        eb[name].use_connect = False
-    orig = [eb[n].head.copy() for n in names]
-    dirs = []
-    for i in range(len(names) - 1):
-        step = orig[i + 1] - orig[i]
-        dirs.append(step.normalized() if step.length > 1e-5 else Vector((1.0, 0.0, 0.0)))
-    dirs.append(dirs[-1])
-    old_tip = orig[-1].copy()
-    for i, name in enumerate(names):
-        bone = eb[name]
-        if i + 1 < len(cents):
-            mesh_step = cents[i + 1] - cents[i]
-        else:
-            mesh_step = cents[i] - cents[i - 1]
-        along = dirs[i]
-        if mesh_step.length > 1e-5 and along.angle(mesh_step) < 0.6:
-            target = cents[i] - along * (mesh_step.length * 0.5)
-        else:
-            target = cents[i]
-        delta = target - bone.head
-        bone.head += delta
-        bone.tail += delta
-    delta = eb[names[-1]].head - old_tip
-    stack = list(eb[names[-1]].children)
-    while stack:
-        bone = stack.pop()
-        if bone.name in names:
-            continue
-        bone.use_connect = False
-        bone.head += delta
-        bone.tail += delta
-        stack.extend(list(bone.children))
-    bpy.ops.object.mode_set(mode="OBJECT")
-    bpy.context.view_layer.update()
-    SEATED_BONES.extend(names)
-    gap = (bone_pos(names[0]) - (char.matrix_world @ finger_centroid(names[0]))).length
-    print(f"FINGER {names[0]} root_gap {gap:.4f}")
-
-def seat_hands():
-    for side in ("L_", "R_"):
-        chains = [
-            [f"{side}Thumb{i}" for i in (1, 2, 3)],
-            [f"{side}IndexF{i}" for i in (1, 2, 3)],
-            [f"{side}MiddleF{i}" for i in (1, 2, 3)],
-            [f"{side}RingF{i}" for i in (1, 2, 3)],
-            [f"{side}PinkyF{i}" for i in (1, 2, 3)],
-        ]
-        for names in chains:
-            seat_finger(names)
-
-#@STAGE 7 转肘摆指+缩回+送手(改骨骼rest)
-rotate_elbow("L_")
-rotate_elbow("R_")
-seat_hands()
-SEATED_BONES.extend(["L_Forearm", "R_Forearm"])
 # 骨骼版：骨架在 stage6 已按 FIT_K 缩进骨数据（绕足点世界缩放≈局部平移同倍缩），
 # 外部 skeleton.5 的平移按同倍缩即可。网格从头到尾不动。
 SHRINK_K = FIT_K
 print("SHRINK_K bones", round(FIT_K, 4))
 
-# 握枪动作会写死 Wep 的位移，改武器骨游戏里不动。把手和手指沿枪的方向送出 5cm。
-GUN_REACH = {
-    "L_": Vector((0.0445, -0.0051, -0.0223)),
-    "R_": Vector((-0.0440, -0.0050, -0.0231)),
-}
-
-def reach_for_gun():
-    held = ("Hand", "Thumb", "Index", "Middle", "Ring", "Pinky")
-    for side, delta in GUN_REACH.items():
-        elbow = bone_pos(side + "Forearm")
-        wrist = bone_pos(side + "Hand")
-        axis = wrist - elbow
-        denom = axis.length_squared or 1.0
-        n_hand = n_arm = 0
-        for v in char.data.vertices:
-            name = dominant_name(v)
-            if not name.startswith(side):
-                continue
-            if any(k in name for k in held):
-                v.co += delta
-                n_hand += 1
-            elif "Forearm" in name:
-                t = max(0.0, min(1.0, (v.co - elbow).dot(axis) / denom))
-                v.co += delta * t
-                n_arm += 1
-        bpy.context.view_layer.objects.active = arm
-        arm.select_set(True)
-        bpy.ops.object.mode_set(mode="EDIT")
-        local_delta = arm.matrix_world.inverted().to_3x3() @ delta
-        for bone in arm.data.edit_bones:
-            if not bone.name.startswith(side):
-                continue
-            if not any(k in bone.name for k in ("Thumb", "Index", "Middle", "Ring", "Pinky")):
-                continue
-            bone.head += local_delta
-            bone.tail += local_delta
-        bpy.ops.object.mode_set(mode="OBJECT")
-        bpy.context.view_layer.update()
-        print(f"GUN_REACH {side} hand {n_hand} forearm {n_arm}")
-
-reach_for_gun()
-
-def set_only(v, name):
-    set_blend(v, [(name, 1.0)])
-
-def set_blend(v, pairs):
-    for g in list(v.groups):
-        char.vertex_groups[g.group].remove([v.index])
-    tot = sum(w for _, w in pairs) or 1.0
-    for name, w in pairs:
-        vg = char.vertex_groups.get(name) or char.vertex_groups.new(name=name)
-        vg.add([v.index], w / tot, "REPLACE")
-
-moved_boot = 0
-for v in char.data.vertices:
-    p = v.co
-    if p.z > 0.16:
-        continue
-    domn = dominant_name(v)
-    side = "L_" if domn.startswith("L_") else "R_" if domn.startswith("R_") else ""
-    if not side:
-        continue
-    is_leg = "Thigh" in domn or "Shin" in domn
-    # 鞋底前掌（y<0）主导是 Foot/Toe 但仍挂小腿混合权重的顶点也要收干净
-    is_sole = p.y < 0.0 and ("Foot" in domn or "Toe" in domn)
-    if not is_leg and not is_sole:
-        continue
-    foot, toe = side + "Foot", side + "Toe"
-    set_only(v, foot)
-    moved_boot += 1
-print("BOOT_FIX", moved_boot)
 dom2 = collections.Counter(dominant_name(v) for v in char.data.vertices)
 print("DOMINANT2", dom2.most_common(14))
 arm_w = {n: c for n, c in sorted(dom2.items()) if n[:2] in ("L_", "R_") and any(k in n for k in ("Shoulder", "Arm", "Hand", "Thumb", "Index", "Middle", "Ring", "Pinky"))}
 print("ARM_WEIGHTS", arm_w)
 
-#@STAGE 8 预览渲染+材质拆分图集
+#@STAGE 7 预览渲染+材质拆分图集
 def render_pose(path, poses, view="front"):
     probe = char.copy()
     probe.data = char.data.copy()
@@ -921,7 +718,7 @@ for _name, _objs in by_name.items():
     print("HEAD_REBIND", _name, _moved)
 # 袖权重不动：挂袖布料在 Slv 骨阵上走链物理，紧袖是 PMX 原绑（ひじ→Forearm）。
 # 之前的袖口重绑补丁已撤——网格/权重保持 PMX 原样，修正全部走骨骼。
-#@STAGE 9 槽位合并+导出骨架+部署
+#@STAGE 8 槽位合并+导出骨架+部署
 order = ["body", "metal2", "hei", "dress2", "jin", "yifu"]
 # 缺的槽补一个藏在 Hip 里的退化三角——材质表必须恒为 6 项，
 # 少于 mdf 的材质数会导致整个 mdf 不绑定、全模型黑（v3 实测）
@@ -1047,7 +844,9 @@ def seated_locals(names):
     bpy.data.armatures.remove(data)
     return out
 
-seated = seated_locals(SEATED_BONES)
+# stage6 已把全部非 Slv 骨重定位/旋转，skeleton.5 必须写每根骨的实际局部变换，
+# 否则游戏骨架仍是 Leon 原姿态而网格绑定的是转过的骨 → 手臂变形。
+seated = seated_locals([b.name for b in arm.data.bones if not b.name.startswith("Slv")])
 for bone in skel.boneEntryList:
     if bone.boneName not in seated:
         continue
