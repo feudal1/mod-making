@@ -868,8 +868,9 @@ for _name, _objs in by_name.items():
         _moved += 1
     print("HEAD_REBIND", _name, _moved)
 # 袖口改绑前臂：body 袖顶点在肘下游（沿前臂轴投影）原绑死 UpperArm，
-# 折肘时袖子不跟前臂、前臂穿袖。整圈布料按 t 分骨：t≥-5.5cm 全量 Forearm
-# （含肘后挂袖上沿白边，留 UA 会在肘尖戳出），渐变带拖到 -8cm；REPLACE
+# 折肘时袖子不跟前臂、前臂穿袖。t≥-3cm 全量 Forearm（含肘后挂袖上沿白边），
+# -3~-14cm 线性衰减到 0——渐变铺满整个挂袖深度，近肘摆动多深处摆动少，
+# 不能像陡坡一样整片刚转（会把肩部白布撕扯变形）；REPLACE
 # （负值 ADD 在 Blender 不减权重——会导出成 UA/FA 各半）。
 _body = by_name.get("body", [None])[0]
 if _body is not None:
@@ -883,7 +884,7 @@ if _body is not None:
         _moved = 0
         for _v in _body.data.vertices:
             _t = ((_body.matrix_world @ _v.co) - _elbow).dot(_axis)
-            _w = min(1.0, max(0.0, (_t + 0.08) / 0.025))
+            _w = 1.0 if _t >= -0.03 else max(0.0, (_t + 0.14) / 0.11)
             if _w <= 0:
                 continue
             _uaw = sum(g.weight for g in _v.groups if g.group == _ua.index)
