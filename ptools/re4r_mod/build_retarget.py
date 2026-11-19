@@ -280,7 +280,7 @@ while len(char.data.uv_layers) > 1:
     char.data.uv_layers.remove(victim)
 print("UVS", [uv.name for uv in char.data.uv_layers])
 
-#@STAGE 5 骨骼适配模型(只动骨骼,网格保持PMX原样)
+#@STAGE 5 躯干骨骼适配(平移缩放+躯干snap,手脚单独步骤)
 FIT_K = 1.0
 
 def bone_pos(name, tail=False):
@@ -327,9 +327,44 @@ def _bone_subtree(eb, root):
         stack.extend(b.children)
     return out
 
+SNAP_DELTAS = {}   # 骨名 -> 局部空间平移量(snap 到 PMX 关节位)
+SNAP_APPLIED = set()
+
+def _bone_group(name):
+    """按父链归类: 臂(L_/R_UpperArm 子树,含手) / 脚(L_/R_Foot 子树) / 其余躯干。"""
+    b = arm.data.bones.get(name)
+    while b is not None:
+        if b.name in ("L_UpperArm", "R_UpperArm"):
+            return "arm"
+        if b.name in ("L_Foot", "R_Foot", "L_Toe", "R_Toe"):
+            return "foot"
+        b = b.parent
+    if "Foot" in name or "Toe" in name:
+        return "foot"
+    if any(k in name for k in ("Hand", "Palm", "Thumb", "IndexF", "MiddleF", "RingF", "PinkyF")):
+        return "arm"
+    return "torso"
+
+def apply_snap(group):
+    """应用一组 SNAP_DELTAS(整骨平移,保方向/长度/roll,动画局部轴不变),网格不动。"""
+    eb = _edit_bones()
+    n = 0
+    for b in eb:
+        if b.name in SNAP_APPLIED or b.name not in SNAP_DELTAS:
+            continue
+        if _bone_group(b.name) != group:
+            continue
+        b.head += SNAP_DELTAS[b.name]
+        b.tail += SNAP_DELTAS[b.name]
+        SNAP_APPLIED.add(b.name)
+        n += 1
+    _end_edit()
+    return n
+
 def fit_bones_to_mesh():
     """骨骼版：关节位全部直接取 PMX 骨位(PMX_JOINTS,PMX骨架本来就长在网格上),
-    未映射骨(辅助骨)只做平移+身高缩放兜底。网格保持PMX原样。"""
+    未映射骨(辅助骨)只做平移+身高缩放兜底。网格保持PMX原样。
+    这里只算 SNAP_DELTAS + 应用躯干组;脚/手在各自阶段应用,方便分步检查。"""
     global FIT_K
     if "L_Foot" not in PMX_JOINTS or "R_Foot" not in PMX_JOINTS:
         print("FIT_SKIP no pmx foot joints")
@@ -352,71 +387,34 @@ def fit_bones_to_mesh():
         pmx_ankle.y + (w.y - pmx_ankle.y) * FIT_K,
         pmx_ankle.z + (w.z - pmx_ankle.z) * FIT_K)))
     _end_edit()
-    # 映射骨逐根 snap 到 PMX 关节位:整骨平移(保方向/长度/roll,动画局部轴不变),网格不动。
-    # 未映射骨若父骨被snap则继承父位移(Palm等挂点骨随手腕走,保住挂点相对位置)。
+    # 算映射骨 snap 位移:映射骨->PMX关节位;未映射骨继承父位移(Palm挂点随手走)。
     winv = arm.matrix_world.inverted()
     eb = _edit_bones()
-    deltas = {}
     for b in eb:  # edit_bones按层级序遍历,父先于子
         if b.name.startswith("Slv"):
             continue
         if b.name in PMX_JOINTS:
-            deltas[b.name] = (winv @ PMX_JOINTS[b.name]) - b.head
-        elif b.parent and b.parent.name in deltas:
-            deltas[b.name] = deltas[b.parent.name]
-    for b in eb:
-        d = deltas.get(b.name)
-        if d is None:
-            continue
-        b.head += d
-        b.tail += d
+            SNAP_DELTAS[b.name] = (winv @ PMX_JOINTS[b.name]) - b.head
+        elif b.parent and b.parent.name in SNAP_DELTAS:
+            SNAP_DELTAS[b.name] = SNAP_DELTAS[b.parent.name]
     _end_edit()
-    print(f"FIT_BONES k {FIT_K:.3f} snapped {len(deltas)}")
-
-def align_arm_bones(side):
-    """旧版 align_arm 转网格顶点。骨骼版：转 UpperArm 子链对准模型手臂方向，
-    再按 reach 沿轴缩下游骨长度。Slv 袖骨阵不动。"""
-    ua, hd = f"{side}UpperArm", f"{side}Hand"
-    ids_hand = [v.index for v in char.data.vertices
-                if dominant_name(v).startswith(side) and "Hand" in dominant_name(v)]
-    if len(ids_hand) < 10:
-        print("ARM_SKIP", side, len(ids_hand))
-        return
-    pivot = bone_pos(ua)
-    wrist = sum((char.matrix_world @ char.data.vertices[i].co for i in ids_hand), Vector()) / len(ids_hand)
-    cur = bone_pos(hd) - pivot
-    dst = wrist - pivot
-    if cur.length < 1e-4 or dst.length < 1e-4:
-        return
-    mw, winv = arm.matrix_world, arm.matrix_world.inverted()
-    quat = cur.rotation_difference(dst)
-    R = quat.to_matrix()
-    print(f"ARM_BONE {side} deg {quat.angle * 57.3:.1f}")
-    eb = _edit_bones()
-    for b in _bone_subtree(eb, ua):
-        for attr in ("head", "tail"):
-            setattr(b, attr, winv @ (pivot + R @ (mw @ getattr(b, attr) - pivot)))
-    _end_edit()
-    reach = dst.length / max(1e-4, cur.length)
-    print(f"ARM_BONE {side} reach {reach:.3f}")
-    if abs(reach - 1.0) < 0.02:
-        return
-    eb = _edit_bones()
-    for b in _bone_subtree(eb, ua):
-        if b.name == ua:
-            continue  # UA 头（肩点）固定，只缩下游
-        for attr in ("head", "tail"):
-            setattr(b, attr, winv @ (pivot + (mw @ getattr(b, attr) - pivot) * reach))
-    _end_edit()
+    n = apply_snap("torso")
+    print(f"FIT_BONES k {FIT_K:.3f} snapped torso {n} pending {len(SNAP_DELTAS) - n}")
 
 fit_bones_to_mesh()
-align_arm_bones("L_")
-align_arm_bones("R_")
 
-# 骨骼版：骨架在 stage6 已按 FIT_K 缩进骨数据（绕足点世界缩放≈局部平移同倍缩），
+# 骨骼版：骨架在 stage5 已按 FIT_K 缩进骨数据（绕足点世界缩放≈局部平移同倍缩），
 # 外部 skeleton.5 的平移按同倍缩即可。网格从头到尾不动。
 SHRINK_K = FIT_K
 print("SHRINK_K bones", round(FIT_K, 4))
+
+dom2 = collections.Counter(dominant_name(v) for v in char.data.vertices)
+print("DOMINANT2", dom2.most_common(14))
+arm_w = {n: c for n, c in sorted(dom2.items()) if n[:2] in ("L_", "R_") and any(k in n for k in ("Shoulder", "Arm", "Hand", "Thumb", "Index", "Middle", "Ring", "Pinky"))}
+print("ARM_WEIGHTS", arm_w)
+
+#@STAGE 6 脚部骨骼绑定(Foot/Toe snap+鞋底权重收尾)
+print("FOOT_SNAP", apply_snap("foot"))
 
 # 鞋底修复（历史 commit 3e44b6b）：鞋底/鞋帮顶点上挂着的 Thigh/Shin 混合权重
 # 收干净到 Foot——只改权重不动几何，修 Leon 腿型比例下脚掌向前拉长变形。
@@ -445,12 +443,77 @@ for v in char.data.vertices:
     moved_boot += 1
 print("BOOT_FIX", moved_boot)
 
-dom2 = collections.Counter(dominant_name(v) for v in char.data.vertices)
-print("DOMINANT2", dom2.most_common(14))
-arm_w = {n: c for n, c in sorted(dom2.items()) if n[:2] in ("L_", "R_") and any(k in n for k in ("Shoulder", "Arm", "Hand", "Thumb", "Index", "Middle", "Ring", "Pinky"))}
-print("ARM_WEIGHTS", arm_w)
+#@STAGE 7 手臂骨骼绑定(臂区网格A→T+臂链snap,唯一动网格的步骤)
+def _arm_side_fit(s):
+    """s='L_'/'R_'。Lili 是 A-pose(臂下垂~37°),Leon 骨架/动画是 T-pose。
+    把臂区顶点(臂链+袖阵权重)绕 PMX 肩点转到 Leon 臂向(T),权重比例 slerp 做过渡;
+    Slv 袖骨阵同转(钉在袖网上);臂链骨 snap 到旋转后的 PMX 关节位。"""
+    side1 = s[0]
+    pivot = PMX_JOINTS.get(f"{s}UpperArm")
+    if pivot is None or f"{s}Hand" not in PMX_JOINTS:
+        print("ARM_T_SKIP", s)
+        return
+    pmx_dir = (PMX_JOINTS[f"{s}Hand"] - PMX_JOINTS[f"{s}UpperArm"]).normalized()
+    # 臂骨此刻还没 snap,仍是 Leon 缩放后的 T 位 —— 目标方向取 Leon 臂向
+    leon_dir = (bone_pos(f"{s}Hand") - bone_pos(f"{s}UpperArm")).normalized()
+    R = pmx_dir.rotation_difference(leon_dir).to_matrix()
+    Rq = R.to_quaternion()
+    print(f"ARM_T {s} deg {Rq.angle * 57.3:.1f}")
+    mw_c, winv_c = char.matrix_world, char.matrix_world.inverted()
+    mw_a, winv_a = arm.matrix_world, arm.matrix_world.inverted()
+    # 1) 顶点:臂链/手指/Palm/袖阵的权重和做 slerp 比例,肩腋处自动平滑过渡
+    arm_vg = {i for i, g in enumerate(char.vertex_groups)
+              if (g.name.startswith(s) and any(k in g.name for k in
+                  ("UpperArm", "Forearm", "Hand", "Thumb", "Index", "Middle", "Ring", "Pinky", "Palm")))
+              or g.name.startswith(f"Slv{side1}")}
+    moved = 0
+    for v in char.data.vertices:
+        w = sum(g.weight for g in v.groups if g.group in arm_vg)
+        if w < 1e-4:
+            continue
+        q = Quaternion((1, 0, 0, 0)).slerp(Rq, min(1.0, w))
+        vw = mw_c @ v.co
+        v.co = winv_c @ (pivot + q.to_matrix() @ (vw - pivot))
+        moved += 1
+    print(f"ARM_T {s} verts {moved}")
+    # 2) Slv 袖骨阵整组绕肩点转(保持在旋转后的袖网原位)
+    eb = _edit_bones()
+    for b in eb:
+        if b.name.startswith(f"Slv{side1}"):
+            for attr in ("head", "tail"):
+                setattr(b, attr, winv_a @ (pivot + R @ (mw_a @ getattr(b, attr) - pivot)))
+    _end_edit()
+    # 3) 臂链 snap 到"旋转后的"PMX 关节位(整骨平移,朝向/roll 保 Leon)
+    # 侧前缀+组双过滤:只 _bone_group 不分左右(L pass 挪坏 R 臂);只 startswith 会
+    # 把同前缀的 L_Foot 等腿骨也拽去绕肩转。
+    eb = _edit_bones()
+    ad = {}
+    for b in eb:
+        if (b.name.startswith("Slv") or not b.name.startswith(s)
+                or _bone_group(b.name) != "arm"):
+            continue
+        if b.name in PMX_JOINTS:
+            tgt = pivot + R @ (PMX_JOINTS[b.name] - pivot)
+            ad[b.name] = (winv_a @ tgt) - b.head
+        elif b.parent and b.parent.name in ad:
+            ad[b.name] = ad[b.parent.name]
+    for b in eb:
+        d = ad.get(b.name)
+        if d is not None:
+            b.head += d
+            b.tail += d
+            SNAP_APPLIED.add(b.name)
+    _end_edit()
+    print(f"ARM_T {s} bones snapped {len(ad)}")
 
-#@STAGE 6 预览渲染+材质拆分图集
+_arm_side_fit("L_")
+_arm_side_fit("R_")
+# 兜底:分组漏网的骨(理论没有)补 snap,保证导出骨架一致
+_rest = len(SNAP_DELTAS) - len(SNAP_APPLIED)
+if _rest:
+    print("SNAP_REST", _rest, apply_snap("torso"), apply_snap("foot"))
+
+#@STAGE 8 预览渲染+材质拆分图集
 def render_pose(path, poses, view="front"):
     probe = char.copy()
     probe.data = char.data.copy()
@@ -626,6 +689,7 @@ for i, obj in enumerate(parts):
             mapped = True
     if not mapped and is_helper_map(png) and base.lower() not in EYE_TILE:
         print("SKIP_MAP", os.path.basename(png), len(obj.data.vertices))
+        bpy.data.objects.remove(obj, do_unlink=True)
         continue
     vs = obj.data.vertices
     n = len(vs)
@@ -633,6 +697,7 @@ for i, obj in enumerate(parts):
     sig = (base.lower(), n, tuple((round(vs[j].co.x, 3), round(vs[j].co.y, 3), round(vs[j].co.z, 3)) for j in pick))
     if sig in seen_sig:
         print("SKIP_DUP", n)
+        bpy.data.objects.remove(obj, do_unlink=True)
         continue
     seen_sig.add(sig)
     if mapped:
@@ -669,6 +734,7 @@ for i, obj in enumerate(parts):
         print("UNMAPPED", src_name, base)
     if name == "DROP":
         print("DROP", src_name, len(obj.data.vertices))
+        bpy.data.objects.remove(obj, do_unlink=True)
         continue
     mat = bpy.data.materials.new(name)
     obj.data.materials.clear()
@@ -723,7 +789,7 @@ for _name, _objs in by_name.items():
     print("HEAD_REBIND", _name, _moved)
 # 袖权重不动：挂袖布料在 Slv 骨阵上走链物理，紧袖是 PMX 原绑（ひじ→Forearm）。
 # 之前的袖口重绑补丁已撤——网格/权重保持 PMX 原样，修正全部走骨骼。
-#@STAGE 7 槽位合并+导出骨架+部署
+#@STAGE 9 槽位合并+导出骨架+部署
 order = ["body", "metal2", "hei", "dress2", "jin", "yifu"]
 # 缺的槽补一个藏在 Hip 里的退化三角——材质表必须恒为 6 项，
 # 少于 mdf 的材质数会导致整个 mdf 不绑定、全模型黑（v3 实测）
