@@ -449,6 +449,9 @@ def _arm_side_fit(s):
     把臂区顶点(臂链+袖阵权重)绕 PMX 肩点转到 Leon 臂向(T),权重比例 slerp 做过渡;
     Slv 袖骨阵同转(钉在袖网上);臂链骨 snap 到旋转后的 PMX 关节位。"""
     side1 = s[0]
+    if f"{s}UpperArm" in SNAP_APPLIED:
+        print("ARM_T_SKIP 已应用", s)
+        return
     pivot = PMX_JOINTS.get(f"{s}UpperArm")
     if pivot is None or f"{s}Hand" not in PMX_JOINTS:
         print("ARM_T_SKIP", s)
@@ -506,6 +509,7 @@ def _arm_side_fit(s):
     _end_edit()
     print(f"ARM_T {s} bones snapped {len(ad)}")
 
+# 防重入在 _arm_side_fit 内:臂骨进 SNAP_APPLIED 即跳过(重跑管线时 SNAP 表重置自动放开)
 _arm_side_fit("L_")
 _arm_side_fit("R_")
 # 兜底:分组漏网的骨(理论没有)补 snap,保证导出骨架一致
