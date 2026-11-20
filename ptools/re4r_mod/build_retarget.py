@@ -850,6 +850,57 @@ _neck_shot(os.path.join(os.path.dirname(OUT), "_hoodcheck_pre.png"))
 _hood_drop()
 _neck_shot(os.path.join(os.path.dirname(OUT), "_hoodcheck_post.png"))
 
+#@STAGE 8.7 腿骨恢复里昂位(治脚拉长——动画按里昂腿/脚长驱动骨骼)
+def restore_legs_ingame():
+    """把 L/R_Thigh 子树+腰带骨 的 armature rest 矩阵改成 v38(≈里昂原版)位。
+    管线按模型比例缩骨架后 Foot→Toe 只剩里昂 74%,脚踝偏后 4.5cm;
+    游戏播里昂动画按原腿脚长驱动,鞋顶点被硬拉到里昂脚位→脚拉长。
+    在 stage9 之前跑,seated_locals 会把修正后的腿自动写进 skeleton.5。"""
+    import numpy as np
+    sys.path.append(r"C:\Users\Administrator\AppData\Roaming\Blender Foundation\Blender\4.5\scripts\addons\RE-Mesh-Editor-main")
+    from modules.fbxskel.file_re_fbxskel import readFBXSkel
+    V38 = r"E:\mod_make\RE4_Lili\pkg\natives\STM\_Chainsaw\Character\ch\cha0\cha000.skeleton.5"
+    if not os.path.isfile(V38):
+        print("LEG_SKIP v38 skeleton missing"); return
+    if "LEGS_RESTORED" in bpy.context.scene:
+        print("LEG_SKIP already applied"); return
+    def q2m(q):
+        x, y, z, w = q
+        return np.array([[1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)],
+                         [2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)],
+                         [2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)]])
+    s = readFBXSkel(V38); L = s.boneEntryList; wv = {}
+    for e in L:
+        w = np.eye(4); w[:3, :3] = q2m(e.rotation); w[:3, 3] = e.translation
+        j = e.parentIndex
+        while 0 <= j < 255 and j < len(L):
+            p = np.eye(4); p[:3, :3] = q2m(L[j].rotation); p[:3, 3] = L[j].translation
+            w = p @ w; j = L[j].parentIndex
+        wv[e.boneName] = w
+    kids = {}
+    for b in arm.data.bones:
+        if b.parent: kids.setdefault(b.parent.name, []).append(b.name)
+    targets = []
+    def sub(n):
+        if n in wv: targets.append(n)
+        for c in kids.get(n, []): sub(c)
+    sub("L_Thigh"); sub("R_Thigh")
+    targets += ["F_Knit_s", "B_Knit_s"]
+    S3 = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], dtype=float)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    n = 0
+    for name in targets:
+        eb = arm.data.edit_bones.get(name)
+        if eb is None: continue
+        M = np.eye(4); M[:3, :3] = S3 @ wv[name][:3, :3]; M[:3, 3] = S3 @ wv[name][:3, 3]
+        eb.matrix = Matrix([[float(M[i, j]) for j in range(4)] for i in range(4)]); n += 1
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.context.scene["LEGS_RESTORED"] = 1
+    print("LEG_RESTORE", n, "bones -> v38/Leon")
+
+restore_legs_ingame()
+
 #@STAGE 9 槽位合并+导出骨架+部署
 order = ["body", "metal2", "hei", "dress2", "jin", "yifu"]
 # 缺的槽补一个藏在 Hip 里的退化三角——材质表必须恒为 6 项，
