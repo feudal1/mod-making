@@ -793,6 +793,63 @@ for _name, _objs in by_name.items():
     print("HEAD_REBIND", _name, _moved)
 # 袖权重不动：挂袖布料在 Slv 骨阵上走链物理，紧袖是 PMX 原绑（ひじ→Forearm）。
 # 之前的袖口重绑补丁已撤——网格/权重保持 PMX 原样，修正全部走骨骼。
+#@STAGE 8.5 头罩岛删除+头颈渲染(_20头巾复制品,Neck_1主绑岛z>1.40)
+def _hood_drop():
+    """删 dress2 里 Neck_1 主绑定(>50%)、岛顶 z>1.40 的连通岛:
+    700x2+264x2=1928v 恰为 _20 face 头巾的复制品(重复会盖成两层)。
+    z<1.40 的颈圈/领基岛(198v/192v)保留——全删会把脖子下缘啃成锯齿。"""
+    import bmesh
+    dress = by_name.get("dress2")
+    dress = dress[0] if isinstance(dress, list) and dress else None
+    if dress is None or dress.type != "MESH":
+        print("HOOD_SKIP no dress2"); return
+    vgn = [g.name for g in dress.vertex_groups]
+    nk = vgn.index("Neck_1") if "Neck_1" in vgn else None
+    adj = collections.defaultdict(set)
+    for p in dress.data.polygons:
+        for vi in p.vertices:
+            adj[vi].update(p.vertices)
+    seen, kill_v = set(), set()
+    for v0 in range(len(dress.data.vertices)):
+        if v0 in seen or v0 not in adj:
+            continue
+        stack, comp = [v0], set()
+        while stack:
+            x = stack.pop()
+            if x in comp: continue
+            comp.add(x); seen.add(x); stack.extend(adj[x] - comp)
+        zmax = max(dress.data.vertices[v].co.z for v in comp)
+        if zmax <= 1.40:
+            continue
+        n1 = sum(1 for v in comp for g in dress.data.vertices[v].groups
+                 if g.group == nk and g.weight > 0.3) if nk is not None else 0
+        if n1 / len(comp) > 0.5:
+            print("HOOD_KILL island", len(comp), "zmax", round(zmax, 3))
+            kill_v |= comp
+    kill_f = {p.index for p in dress.data.polygons if set(p.vertices) <= kill_v}
+    print("HOOD verts", len(kill_v), "faces", len(kill_f))
+    if kill_f:
+        bm = bmesh.new(); bm.from_mesh(dress.data)
+        bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[bm.faces[i] for i in sorted(kill_f)], context="FACES")
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+        bm.to_mesh(dress.data); bm.free()
+
+def _neck_shot(path):
+    sc = bpy.context.scene
+    cam = bpy.data.cameras.new("hoodcam"); co = bpy.data.objects.new("hoodcam", cam)
+    sc.collection.objects.link(co); sc.camera = co
+    co.location = (0, -0.55, 1.38); co.rotation_euler = (math.radians(90), 0, 0)
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sc.display.shading.light = "STUDIO"; sc.display.shading.color_type = "MATERIAL"
+    sc.render.resolution_x, sc.render.resolution_y = 480, 800
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+
+_neck_shot(os.path.join(os.path.dirname(OUT), "_hoodcheck_pre.png"))
+_hood_drop()
+_neck_shot(os.path.join(os.path.dirname(OUT), "_hoodcheck_post.png"))
+
 #@STAGE 9 槽位合并+导出骨架+部署
 order = ["body", "metal2", "hei", "dress2", "jin", "yifu"]
 # 缺的槽补一个藏在 Hip 里的退化三角——材质表必须恒为 6 项，
@@ -935,31 +992,11 @@ for bone in skel.boneEntryList:
     bone.translation = loc
     bone.rotation = rot
     print(f"SEAT_SKEL {bone.boneName} {tuple(round(c, 4) for c in loc)}")
-# 袖骨阵 BoneEntry：父先子后，局部变换同 seated_locals 的 -90°X 骨架空间
-_slv_data = arm.data.copy()
-_slv_data.transform(Matrix.Rotation(math.radians(-90.0), 4, "X") @ arm.matrix_world)
-_sidx = {e.boneName: i for i, e in enumerate(skel.boneEntryList)}
-_slv_added = 0
-for _s in "LR":
-    for _r in range(16):
-        for _c in range(7):
-            _n = f"Slv{_s}_{_r}_{_c}"
-            if _n in _sidx or _n not in _slv_data.bones:
-                continue
-            _b = _slv_data.bones[_n]
-            _p = _b.parent
-            _e = BoneEntry()
-            _e.boneName = _n
-            _e.parentIndex = _sidx[_p.name]
-            _m2 = (_p.matrix_local.inverted() @ _b.matrix_local) if _p else _b.matrix_local
-            _l, _q, _ = _m2.decompose()
-            _e.translation = tuple(_l)
-            _e.rotation = (_q.x, _q.y, _q.z, _q.w)
-            skel.boneEntryList.append(_e)
-            _sidx[_n] = len(skel.boneEntryList) - 1
-            _slv_added += 1
-bpy.data.armatures.remove(_slv_data)
-print("SLV_SKEL", _slv_added)
+# Slv 袖骨阵【不写进】skeleton.5(2026-11-20 实测):
+# 链模拟按名解析骨，命中骨架里的隐形关节就不驱动网格同名关节→袖子死。
+# 能动的链骨(Hair_/sleeveD/chest/tail)全是只存在于网格的关节。
+# Slv 骨+权重留在网格 armature 里即可,骨架必须没有它们。
+print("SLV_SKEL skipped(mesh-only physics joints)")
 writeFBXSkel(skel, skel_out)
 hip = next(b for b in skel.boneEntryList if b.boneName == "Hip")
 print("SKEL", os.path.getsize(skel_out), "k", round(SHRINK_K, 4), "Hip", tuple(round(c, 4) for c in hip.translation))
@@ -979,3 +1016,63 @@ def install_loose():
     print("INSTALL", os.path.getsize(OUT), os.path.getsize(skel_dest))
 
 install_loose()
+
+#@STAGE 9.5 袖子物理链落盘(v35模板克隆14组Slv)+链部署
+def build_slv_chain():
+    """以 v35 chain 为底(自带 tail/sleeveD/chest 组+settingID=3),
+    克隆 sleeveD 组为 14 条 Slv 袖链(每侧7列×16节,终止 Slv*_15_c),
+    写到 pipe 目录并装四槽。骨架无 Slv 时,链才会驱动网格里的袖骨。"""
+    sys.path.append(r"C:\Users\Administrator\AppData\Roaming\Blender Foundation\Blender\4.5\scripts\addons\RE-Chain-Editor-main")
+    import copy as _copy
+    from modules.file_re_chain import readREChain, writeREChain
+    from modules.pymmh3 import hash_wide
+    V35 = r"E:\mod_make\RE4_Lili\tmp\v35\cha000_00.chain.53"
+    if not os.path.isfile(V35):
+        print("CHAIN_SKIP template missing", V35); return
+    c = readREChain(V35)
+    src_grp = next(g for g in c.ChainGroupList if "sleeveD" in g.terminateNodeName)
+    for s in "LR":
+        for col in range(7):
+            ng = _copy.deepcopy(src_grp)
+            term = f"Slv{s}_15_{col}"
+            ng.terminateNodeName = term
+            ng.terminateNodeNameHash = hash_wide(term)
+            while len(ng.nodeList) < 16:
+                ng.nodeList.append(_copy.deepcopy(ng.nodeList[-1]))
+            ng.nodeCount = 16
+            ng.windID = 0
+            c.ChainGroupList.append(ng)
+    for st in c.ChainSettingsList:
+        for attr in ("padding", "padding2", "shockAbsorptionRate"):
+            v = getattr(st, attr, None)
+            if isinstance(v, float):
+                setattr(st, attr, int(v))
+    c.Header.chainGroupCount = len(c.ChainGroupList)
+    out = os.path.join(os.path.dirname(OUT), "cha000_00.chain.53")
+    writeREChain(c, out)
+    probe = subprocess.run(["tasklist", "/FI", "IMAGENAME eq re4.exe"], capture_output=True, text=True)
+    if "re4.exe" in (probe.stdout or "").lower():
+        print("CHAIN_SKIP re4 running, wrote", out); return
+    dests = [os.path.join(GAME_CHA, f"cha00{n}_00.chain.53") for n in range(3)]
+    dests.append(os.path.join(GAME_CHA, "cha003", "cha003_00.chain.53"))
+    for d in dests:
+        shutil.copy2(out, d)
+    print("CHAIN groups", len(c.ChainGroupList), "->", len(dests) + 1, "files")
+
+build_slv_chain()
+
+#@STAGE 10 导入游戏_20头发网格查看(不改文件)
+def import_20():
+    p = os.path.join(GAME_CHA, "cha000", "20", "cha000_20.mesh.221108797")
+    if not os.path.isfile(p):
+        print("VIEW20_SKIP missing", p); return
+    before = set(bpy.data.objects)
+    bpy.ops.re_mesh.importfile(filepath=p, directory=os.path.dirname(p),
+                               files=[{"name": os.path.basename(p)}], loadMaterials=False)
+    new = [o for o in bpy.data.objects if o not in before]
+    for o in new:
+        if o.type == "MESH":
+            print("VIEW20", o.name, len(o.data.vertices), "verts")
+    print("VIEW20 done, objects:", len(new))
+
+import_20()
