@@ -185,6 +185,19 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
     UV 原样直通。同理 `_refit20b` 的 SRC 必须指向 build_hair20 刚写的
     `out\cha000_20`——指 `pipe\pkg` 会把旧几何盖回新构建（pkg 的 _20 是 v38
     代抬高几何，头发浮 6cm 的元凶）。
+  - **乳摇 v2 游戏内验收通过**（无裂缝，幅度正常）。apex z 1.17、r_out 7.5cm
+    时上缘覆盖满意；残边钳制 12 轮才全收敛（3 轮不够）。
+  - **部位"不想变形"= 刚性单骨，不是删权重**：脚 3728v 100% 绑同侧 `_Foot`
+    （整鞋成刚体随脚骨走不拉伸）；脸/领口 z>1.28 的 Neck_1 顶点 100% 改 Head
+    （领口不再随脖子扭）。`_rigid_ff.py`。注意子网格可能没目标组名，
+    vertex_groups.new 先建再加；v.groups[i].weight 只读，清权要用
+    `vg.add([i],0.0,'REPLACE')` 逐组清。
+  - **头巾物理试袖参数失败已回退**：`_20` 链那 7 条驱动头巾的链
+    （Hair_La/Ra/Lc/Rc/Ld/Rd/B）试过克隆 `_00` 袖 SET3（hardness 0.4/
+    damping 0.6/spring 0.05/grav −9.8）当 SET6——游戏里又肉又飘不像布，
+    已改回原 SET0（马尾参数 hardness 0.3/damping 0.3/grav −15 重垂感）。
+    教训：writeREChain 前要把 ChainSettingsList 各项 `padding2` 转 int
+    （v52+ 是 uint 字段，read 回来是 float，不转写一半崩文件）。
 
   - `_20` 头巾/发带垂尾别绑 Spine_2 兜底（静态，发链摆时底端拖着不动），
     Spine 兜底的垂布顶点改绑**最近发链段**（投影取段两端骨按 t 分权），
