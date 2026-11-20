@@ -169,6 +169,23 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
     搬进 `_20` 对应槽，breast_L/R 挂 Spine_2，顶点按乳尖距离径向衰减
     绑 breast（内 0.9 → 边界 0），链组+SET4 整组克隆进 cha000_20.chain。
     breast_stage_a/b.py + breast_chain.py 已实现。
+
+  - **乳摇正解 v2（v68 管线实测）**：顶点原地绑 `_00` 网格自带的 `Breast_L/R_00`
+    （里昂遗留骨，只在内嵌骨架，链解析命中网格关节——同 Slv 教训），
+    `Breast_*_end` 是链尾不蒙皮；`_00` 链组 terminate `chest_*_tail`→`Breast_*_end`
+    + `pymmh3.hash_wide` 改哈希即可（SET5 = 艾达乳摇参数 hardness 0.2/damping 0.12）。
+    **裂缝=相邻顶点胸权重差>0.35**（_probe_chestseam）：双球域（两侧 apex 独立）
+    径向衰减 + 4 轮沿边平滑 + 差>0.25 边均值钳制 → 跳变归零；中线顶点自然各半，
+    别按 x 符号硬切（硬切=中缝必裂）。`_breast_bind.py` 实现（球域 r_in 2.8cm/
+    r_out 6.5-7.5cm/WMAX 0.9，apex z≈1.17）。
+  - **`hei` 合并材质不带图集打包**：layout 把 MI_Bangs1/MI_Hair1 并进 hei 槽后，
+    子网格保留的是各材质原始满幅 UV（两边 u 都 0~1 混叠）——按平均 u<0.5 拆
+    刘海/长发是错的（那是旧 hair_src 2×2 图集布局的假设），会把两材质面切碎。
+    正解：导入 lili.pmx 按顶点位置回溯材质分面（build_hair20.py 的 pos2tag），
+    UV 原样直通。同理 `_refit20b` 的 SRC 必须指向 build_hair20 刚写的
+    `out\cha000_20`——指 `pipe\pkg` 会把旧几何盖回新构建（pkg 的 _20 是 v38
+    代抬高几何，头发浮 6cm 的元凶）。
+
   - `_20` 头巾/发带垂尾别绑 Spine_2 兜底（静态，发链摆时底端拖着不动），
     Spine 兜底的垂布顶点改绑**最近发链段**（投影取段两端骨按 t 分权），
     ribbon_bind.py 已实现。**远端（离链 >11cm）顶点 100% 绑链会甩得太狠**
