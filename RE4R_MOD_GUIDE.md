@@ -131,12 +131,18 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
     `cha000_00.chain.53`（16464B，29 组，游戏内验证过）撒三槽**——
     链解析只认 terminate 名+哈希，中间节名随意，用不到的组
     （dress_11 裙环/ribbon*）不解析也无害。_20 链保持发链原样。
-  - **writeMDF 写出的 .mdf2 是坏的**（读回/导入都死循环）——别用它给
-    `_20` 加材质槽。要挂新贴图用**现有材质的独占贴图槽**：`_20` 的 `eye`
-    材质是 stub（_00 没有 eye 材质，`Dimcirui/eye_*` 是 _20 独占路径），
-    布料子网格并进 `Group_0_Sub_3__eye`（材质数不变不用动 mdf），把
-    `dress2_ALBD/EMI.tex` 复制成 `eye_ALBD/EMI.tex` 即可。`face` 同理
-    已被头巾占用。
+  - ~~writeMDF 写出的 .mdf2 是坏的~~ **订正：writeMDF 本身能写，但版本号取自
+    输出文件扩展名**——写到 `x.new`/`x.tmp32` 这类扩展名会 int() 解析失败
+    静默按 v23 格式写，出来就是坏文件；文件名必须 `*.mdf2.32` 结尾。
+    写出的文件比原文件大（v32 重排）但读回验证 OK、游戏可加载。
+    **改材质外观的最干净做法不是加材质，是整块替换**：`readMDF` 读 `_00` mdf
+    拿 dress2 材质对象 deepcopy 改 materialName 塞回 `_20` mdf 的 face 槽，
+    `writeMDF` 到 `.32` 结尾临时名再 os.replace（file_re_mdf 可脱离 bpy 用，
+    `sys.path.insert(addon目录); importlib.import_module("modules.mdf.file_re_mdf")`）。
+    材质名不变 → 网格不用动，shader 参数/贴图整套跟着换。
+    另一法（等长二进制补丁）：mdf2 里贴图路径是 UTF-16 定长串，
+    `face_ALBD`→`drs2_ALBD` 这类等长替换可直接改字节，
+    配套新建同长度文件名的 .tex 副本即可。
   - 激活死链：在网格骨架里补骨链时**骨名不许带点号**（.001 后缀=死链，见上），
     别用链文件里的 .001 名——自建干净名（如 `Slv_L_00→Slv_L_end` 挂 `L_Hand`，
     R 镜像），再把链文件 terminate 名+pymmh3.hash_wide 哈希同步改掉。
@@ -185,14 +191,36 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
   （如 `cha000_00_hair_src.mesh`），build_hair20.py 的 MESH00 指向它。
   注意 hair_src 是旧骨架存档——build_hair20 用它的 Head 定 `k` 缩放，
   骨架一旦换比例（如「骨骼适配网格」版 1.48m）重建出的 `_20` 头就悬回
-  旧高度（双层发复发），必须再过 `_refit20.py`（共享骨取新 `_00` rest、
-  自定义骨保局部、顶点按 `Σw·(new·old⁻¹)` 重绑，幂等）；
-  pipeline_run.py 已加 `refit20` 阶段在 hair20 之后。
+  旧高度（双层发复发）。
+  **`_refit20.py` 的顶点重绑已证是错的**：顶点按 `Σw·(new·old⁻¹)` 挪——
+  `_20` 顶点本来就是 PMX 正确位（刘海在额前），只有内嵌骨架旧，
+  按骨位移挪顶点把刘海 7935→3062 沉进脸里、堆高发壳（"头发高"假象）。
+  正解 `_refit20c.py`：**只** 84 共享骨重设到新 `_00` rest，全部顶点+
+  96 自定义骨 rest 整体平移头位移差（0,+0.023,-0.076，骨随顶点绑权不变），
+  再对 >1.2cm 离头皮的发顶点收缩包裹到 1cm（jin 头皮 KD-tree，
+  **face 槽头纱排除在包裹外**——它该罩发外不贴头皮）。
+  pipeline_run.py 的 refit20 阶段还是旧逻辑，全管线重跑前要先换掉。
 - `_00` 要 DROP 的不止发材质：和 `_20` 重复的件都要丢——莉莉例子里
   `MI_Alpha1`（头纱，`_20` face 槽已带物理版）和 `辫子花`（发辫，
   `_20` hair 槽的 Hair_Lb/Rb 链覆盖同区域）也进了 manifest DROP，
   否则刚性件叠在物理层上又是"两层头发"。判断法：PMX 逐材质 dump
   顶点 z 范围，和 `_20` 子网格覆盖区重叠的归 DROP。
+- **头巾双层坑（莉莉实测完整一轮）**：`_00` dress2 里有件实体黑头巾
+  （2 岛×700+2 岛×264=1928 顶点 z0.67~1.55），`_20` face 槽里还有件
+  浅薄纱（同样 1928 顶点但**几何/UV 完全不同**——同顶点数≠同网格，
+  别按位置拷 UV，拷不上）。物理只能放 `_20`：主 skeleton.5 和 `_00`
+  网格内嵌骨架都没有 `Hair_*` 骨，`cha000_00.chain` 也没有发链组，
+  `_00` 顶点绑不了发链骨；`cha000_20.chain` 才是驱动发链的。
+  **要黑头巾又要物理的做法 = face 槽整体换心**（`_swap_veil.py`）：
+  `_00` 头巾岛的顶点+面+UV 从 pipe 版提取建独立对象，顶点换到 `_20`
+  局部系，权重从旧 face 顶点按最近位置整组转移（KD-tree），删掉旧
+  face 对象挂同名进 `.mesh` collection，face 材质换 dress2 材质块
+  （见上条 mdf 写法）→ `_20` 里就是黑纱+发链物理；`_00` 那件再删。
+  `drop_veil.py` 已改成**全网格连通岛判 z>1.4 删**（旧 Alpha-UV 岛规则
+  会漏掉这件不在 Alpha 区的头巾），且同路径复制要跳过自己
+  （shutil.copy2 抛 SameFileError 中断后续部署）。
+- Blender 4.x API：`VertexGroupElement` 用 `g.group` 不是 `g.index`；
+  `objects.remove` 后对象名先存变量再 print（ReferenceError）。
 - 重建的发子网格要 `mesh.normals_make_consistent(inside=False)` 统一法线朝外，
   from_pydata 重建的绕序不一致会导致游戏内大片发暗。
 - **武器挂点 = `L_Palm`/`R_Palm` 骨**：原版里昂手指全绑 Palm（3251 顶点），
