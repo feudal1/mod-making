@@ -271,3 +271,43 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
 
 
 - **分支模型（main 永远是活线，弃线整体移出）**：修复一律在 main 上打步。回退重做时，把弃掉的那段步骤整体改挂到一条分支（如 `v21bad`，分叉点步骤记 `base`），主线从回退点继续——新修复不开新分支。手动改挂 = steps.json 里把那段 seq 的 `branch` 改成分支名、首步加 `base`；新步落地时同分支上一条同名自动标 bad（迭代去重）。页面分支下拉切线路、「基点#N」徽标标分叉点、「显示坏步骤」勾选才翻迭代历史。
+## 头巾/布料物理：用 PMX 模型原生物理重建 RE chain（2026-11-22 验收）
+
+核心结论：**PMX 自带的刚体+关节就是原作者的物理设计图**，比抄别的 mod 参数靠谱得多。
+`lili.pmx` = 782 刚体 + 1268 关节；头纱 4 条竖带链（左右 A/B）+ 尾部行链。
+解析用 mmd_tools 自带解析器（`mmd_tools.core.pmx`：`Header().load(fs)` → `fs.setHeader` → `Model().load(fs)`，字段 `rigids/joints`）。
+
+### PMX → RE chain 参数映射（实测有效）
+
+| PMX 字段 | RE chain 字段 | 换算 |
+|---|---|---|
+| 布带结构（按网格连通块分带） | 每带一条 ChainGroup，terminate=末骨 | 头巾 4 连通块→`VlIL/IR/TL/TR` 各 9 节 |
+| rigid `mass`（根→梢 1.0→0.36 递减） | `node.gravityCoef` 同梯度 | 直接抄 |
+| joint `limRot`（局部关节角 ~0.03→0.14 rad） | `node.angleLimitRad` | **不能 1:1 抄**！PMX 是关节局部角、RE 是锥偏转角，0.03 在 RE≈焊死=没物理。乘 ~7 到原生发链量级：0.26→1.65 |
+| joint `spring*=0` | `springForce=0` | |
+| joint `limLin=0`（节距刚性） | `reduceSelfDistanceRate=0.15` | |
+| rigid `collision_group` | `node.collisionFilterFlags` | 2=只撞链内部 |
+| rigid `vAtt` 移动衰减递增 | 组级 `damping`（RE 无逐节阻尼，取均值 0.30） | 近似 |
+
+### angleLimitDirection 语义（关键，错了布会卷起来）
+
+`fq @ +X == 该段在父骨局部系内的 rest 方向`（拿原生发链验证 dot=1.00 全中）。
+生成：`q = Vector((1,0,0)).rotation_difference(dirp)`，`dirp = parentRestWorldRot⁻¹ @ restSegDir`；
+file 字段 X,Y,Z,W = q.x,q.y,q.z,q.w。**不要存骨的世界旋转**（会把整条链拧到盘上头）。
+
+### 部署路径坑
+
+cha000 的链在 `cha0\cha000_20.chain.53`（cha0 根目录；cha003 在 `cha0\cha003\`）。
+`cha0\cha000\cha000_20.chain.53` 是错路径、游戏不读——曾因写错位置"改了没效果"。
+
+### 链文件写出坑
+
+`writeREChain` 前必须清洗 deepcopy 对象里混进 int 字段的 float
+（`padding/padding2/shockAbsorptionRate`、组的 tag/hash/clsp 系列），
+否则 `struct.error` 把文件写成截断坏档、读回直接挂。备份先行。
+
+### 权重/骨
+
+- 骨进 mesh 内嵌骨表即可（发链 Hair_* 也不在 skeleton.5 里）；链骨逐级父子挂、根挂 Head
+- 顶点：清掉旧权重→带顶 ~12% 渐混 Head（防撕）→其余按就近 2 节反距离绑
+- 现成脚本（`E:\mod_make\RE4_Lili\run\`）：`_veil_pmx_chain.py`（建骨绑权建组全套）、`_fix_quats.py`（方向修正）、`_pmx_phys2.py`（PMX 物理 dump）、`_veil_chain_only.py`（只重建链）
