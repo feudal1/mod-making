@@ -311,3 +311,17 @@ cha000 的链在 `cha0\cha000_20.chain.53`（cha0 根目录；cha003 在 `cha0\c
 - 骨进 mesh 内嵌骨表即可（发链 Hair_* 也不在 skeleton.5 里）；链骨逐级父子挂、根挂 Head
 - 顶点：清掉旧权重→带顶 ~12% 渐混 Head（防撕）→其余按就近 2 节反距离绑
 - 现成脚本（`E:\mod_make\RE4_Lili\run\`）：`_veil_pmx_chain.py`（建骨绑权建组全套）、`_fix_quats.py`（方向修正）、`_pmx_phys2.py`（PMX 物理 dump）、`_veil_chain_only.py`（只重建链）
+
+### 补充（袖子+头发原生物理，同日验收）
+
+- **真运行时根**：`RESIDENT EVIL 4  BIOHAZARD RE4\natives\...`（目录名**双空格**）；
+  `re_chunk_000.pak\natives\` 下的松散文件游戏不读，部署别写那边。
+- `_00` 身体链在 `cha0\cha000_00.chain.53`（cha001/cha002/cha003 各有一份要同步）；
+  `run\out\` 里 3KB 那份是旧残件，**以部署版为准回拷当源**。
+- 袖子 `SlvL/SlvR_c_r` 骨阵（列=沿臂16、环=7，父链沿臂）部署版已带 14 组链——
+  但全节点 `angleLimitRad=3.14`（≈无约束）。按 PMX `袖子AA` 设计修：
+  列0-1 近刚性（PMX type0 锚）、限位梯度 0.10→1.57 到袖口；
+  `collisionFilterFlags=-1` + 补上/下臂胶囊 4 颗（`_00` 原本 0 碰撞体）。
+  设置 S3 阻尼 0.6→0.3（PMX vAtt≈0.9 保速）、重力 -12。
+- 头发已是原生物理：89 根 Hair 骨全部被 18 条 `Hair_*` 链覆盖（限位 0.26→0.79、
+  set id=2），无需改造。
