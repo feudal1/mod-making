@@ -367,3 +367,9 @@ build_retarget.py 现在自动把 PMX 刚体/关节物理转成 RE chain,不用�
 - 物理 mesh 拆掉 chain 后,Pc 网格骨失去驱动、冻结在绑定姿,部分权重顶点被拉成横飞的长丝条——**Pc 骨必须连骨带权重一起剥离**,不能只撤 chain。
 - ptools/re4r_mod/strip_pc_bones.py:沿骨父链爬每根 Pc 骨的链锚核心骨(发链→Head、裙列→Hip/Spine、袖列→臂骨),Pc 权重按比例并入锚骨,归一化后删 Pc 顶点组与骨骼重导出,得到纯刚性基线。
 - ptools/re4r_mod/render_zones.py:按主导权重骨着顶点色,workbench 三视角渲染分区图,供监控页面对照。
+
+
+## 无物理版头发必须做高度梯度(hair_gradient.py)
+
+- 长及腰的 MMD 头发整把绑 Head 是无物理版大忌:转头时发梢杠杆臂半米长,大幅扫动看着就像「发片乱飞」;且同缕发头/颈混绑必拉丝。
+- 正解:ptools/re4r_mod/hair_gradient.py,按绑定姿 z 把权重摊成连续梯度——z1.45+ 纯 Head、1.15~1.32 Neck_1、0.8~1.0 Spine_2、0.6 以下 Spine_0,段间线性混合。相邻顶点权重连续→永不撕裂;发梢跟脊柱不跟头,转头不再甩。
