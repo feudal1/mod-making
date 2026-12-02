@@ -327,3 +327,27 @@ cha000 的链在 `cha0\cha000_20.chain.53`（cha0 根目录；cha003 在 `cha0\c
   设置 S3 阻尼 0.6→0.3（PMX vAtt≈0.9 保速）、重力 -12。
 - 头发已是原生物理：89 根 Hair 骨全部被 18 条 `Hair_*` 链覆盖（限位 0.26→0.79、
   set id=2），无需改造。
+
+
+## PMX 物理自动移植(2026-12-02 阿哈验收)
+
+build_retarget.py 现在自动把 PMX 刚体/关节物理转成 RE chain,不用再手工建链:
+
+1. **STAGE 1.5** 解析 PMX rigids/joints,mode 1/2 的动态骨按名字模式分链:
+   前缀<股号>-<节点号> 按股分组、x_r_c 网格按列分组。Blender 侧 .L/.R 后缀自动换算(右後髪1-1→後髪1-1.R)。
+2. **预算裁剪(必须)**:RE mesh 上限 **256 加权骨**,核心骨占 ~60,物理预算 ~190。
+   网格列按 GRID_STRIDE 隔列保留、长链抽稀到 MAXLEN=5 节点、len<=2 短链(胸除外)裁掉。
+   被裁骨权重映射到最近幸存骨(级联解析,目标本身被裁则沿链追)。阿哈 468→181 骨、41 链。
+3. **Pc##_## 命名**的物理骨进 mesh 内嵌骨(不进 skeleton.5,与 Slv 同理),
+   **链内强制线性父级**——chain 沿父链解算,链顺序即物理顺序,PMX 原层级冲突时以链为准(否则会 chain too short)。
+   链根挂核心骨:頭→Head(跟眼神转头),其余按 resolve。fit/snap 变换全部跳过 Pc 骨(位置就是网格原位);
+   臂链(核心祖先在臂/手)随 _arm_side_fit 做 A→T 旋转。
+4. **chain 生成**:terminate=末骨,nodeCount=链长(root..tip 顺序同 fix_quats)。
+   mass→gravityCoef(clamp 0.25-1),PMX 关节限位×7→angleLimitRad(clamp 0.18-1.65),
+   刚体 size[0]×0.08→collisionRadius。方向四元数=Vector((1,0,0)).rotation_difference(dirp),
+   dirp=骨段方向在**父骨** rest 系的表达(不是世界旋转!)。全部进 _00 chain(裙/袖在 Head 子树外,_20 只驱动 Head)。
+5. 坑:.groups 元素是 bpy 引用,.add() 会重分配数组使引用失效读出垃圾索引——必须先拷贝成纯 int 再操作。
+6. tex_convert_tool 在 factory-startup 下可能不可用,已 guard,眼珠贴图可离线补转。
+
+裁剪参数在 STAGE 1.6 顶部(MAXLEN/GRID_STRIDE),验证脚本样板 E:\mod_make\RE4_Aha\run\verify_phys.py
+(terminate 存在性+父链覆盖 nodeCount+权重覆盖)。性能不够就把 MAXLEN 调 4 或 GRID_STRIDE 调 4。

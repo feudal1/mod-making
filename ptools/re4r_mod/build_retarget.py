@@ -172,11 +172,164 @@ while char.data.shape_keys:
     char.shape_key_remove(char.data.shape_keys.key_blocks[0])
 bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
 
+#@STAGE 1.5 PMX物理骨解析(链分组+Pc命名,权重/骨位沿用原作者设计)
+from mmd_tools.core.pmx import Header as _PH, Model as _PM, FileReadStream as _PF
+_fs = _PF(PMX); _hd = _PH(); _hd.load(_fs); _fs.setHeader(_hd)
+_pmx = _PM(); _pmx.load(_fs)
+_pbn = [b.name for b in _pmx.bones]
+_bmode, _bmass, _bvatt, _brad = {}, {}, {}, {}
+for _r in _pmx.rigids:
+    if _r.bone is None:
+        continue
+    _nm = _pbn[_r.bone]
+    _bmode[_nm] = _r.mode; _bmass[_nm] = _r.mass
+    _bvatt[_nm] = _r.velocity_attenuation; _brad[_nm] = _r.size[0]
+_dynpmx = {n for n, m in _bmode.items() if m in (1, 2)}
+_jlim = collections.Counter()
+for _j in _pmx.joints:
+    if _j.src_rigid is None or _j.dest_rigid is None:
+        continue
+    _lm = max(abs(x) for x in list(_j.minimum_rotation) + list(_j.maximum_rotation))
+    for _ri in (_j.dest_rigid, _j.src_rigid):
+        _rb = _pmx.rigids[_ri]
+        if _rb.bone is not None and _pbn[_rb.bone] in _dynpmx:
+            _jlim[_pbn[_rb.bone]] = max(_jlim[_pbn[_rb.bone]], _lm)
+_bnames = {b.name for b in pmx_arm.data.bones}
+def _conv(n):
+    if n in _bnames:
+        return n
+    if n.startswith("右") and n[1:] + ".R" in _bnames:
+        return n[1:] + ".R"
+    if n.startswith("左") and n[1:] + ".L" in _bnames:
+        return n[1:] + ".L"
+    return None
+_dynbl = {}
+for _n in sorted(_dynpmx):
+    _c = _conv(_n)
+    if _c:
+        _dynbl[_c] = _n
+print("PHYS_DYN mapped", len(_dynbl), "of", len(_dynpmx))
+
+def _pkey(n):
+    m = re.match(r"^(.+?)_(\d+)_(\d+)$", n)
+    if m:
+        return (m.group(1) + "col" + m.group(3), int(m.group(2)))
+    m = re.match(r"^(.*?)(\d+)-(\d+)$", n)
+    if m:
+        return (m.group(1) + m.group(2), int(m.group(3)))
+    m = re.match(r"^(.*?)(\d+)$", n)
+    if m:
+        return (m.group(1), int(m.group(2)))
+    return (n, 0)
+_groups = collections.defaultdict(list)
+for _bl, _pmxn in _dynbl.items():
+    _k, _s = _pkey(_pmxn)
+    _groups[_k].append((_s, _pmxn, _bl))
+CHAINS = []
+PC = {}     # pmx骨名 -> Pc名
+PCB = {}    # blender骨名 -> Pc名
+PCPMX = {}  # Pc名 -> pmx骨名
+for _k in sorted(_groups):
+    _items = sorted(_groups[_k])
+    _ci = len(CHAINS)
+    ch = {"key": _k, "pmx": [x[1] for x in _items], "pc": []}
+    for _ni, (_s, _pmxn, _bl) in enumerate(_items):
+        _pc = "Pc%02d_%02d" % (_ci, _ni)
+        ch["pc"].append(_pc)
+        PC[_pmxn] = _pc
+        PCB[_bl] = _pc
+        PCPMX[_pc] = _pmxn
+    CHAINS.append(ch)
+print("PHYS_CHAINS", len(CHAINS), "bones", len(PCB), "lendist", sorted(collections.Counter(len(c["pc"]) for c in CHAINS).items()))
+
+#@STAGE 1.6 物理骨预算裁剪(RE mesh 上限256加权骨,核心骨占~60→物理预算~190)
+# 网格列隔列保留+长链节点抽稀+单骨链裁掉;被裁骨权重映射到最近幸存骨,不断层
+MAXLEN = 5
+GRID_STRIDE = 3
+def _thin_idxs(n, maxlen):
+    if n <= maxlen:
+        return list(range(n))
+    return sorted({round(i * (n - 1) / (maxlen - 1)) for i in range(maxlen)})
+_p2b = {}
+for _bl, _pmxn in _dynbl.items():
+    _p2b[_pmxn] = _bl
+_drop_to = {}   # pmx骨名(被裁) -> 幸存pmx骨名
+_gridcols = collections.defaultdict(dict)
+for ch in CHAINS:
+    _m = re.match(r"^(.+?)col(\d+)$", ch["key"])
+    if _m:
+        _gridcols[_m.group(1)][int(_m.group(2))] = ch
+for _prefix, _cols in _gridcols.items():
+    _cnums = sorted(_cols)
+    _kept = [_cnums[0]] + [c for c in _cnums if (c - _cnums[0]) % GRID_STRIDE == 0]
+    if _cnums[-1] not in _kept:
+        _kept.append(_cnums[-1])
+    for _c in _cnums:
+        ch = _cols[_c]
+        if _c in _kept:
+            continue
+        _near = min(_kept, key=lambda k: abs(k - _c))
+        _surv = _cols[_near]
+        for _ni, _pmxn in enumerate(ch["pmx"]):
+            if _ni < len(_surv["pmx"]):
+                _drop_to[_pmxn] = _surv["pmx"][_ni]
+        ch["dropped"] = True
+    print("PHYS_GRID", _prefix, "cols", len(_cnums), "->", len(_kept))
+for ch in CHAINS:
+    if ch.get("dropped"):
+        continue
+    if len(ch["pc"]) <= 2 and "胸" not in ch["key"]:
+        ch["dropped"] = True   # 短链(耳环/领带/肩带等)摆动收益低,预算让给裙发袖
+        continue
+    _idxs = _thin_idxs(len(ch["pc"]), MAXLEN)
+    if len(_idxs) < len(ch["pc"]):
+        for _ni, _pmxn in enumerate(ch["pmx"]):
+            if _ni not in _idxs:
+                _near = min(_idxs, key=lambda k: abs(k - _ni))
+                _drop_to[_pmxn] = ch["pmx"][_near]
+        ch["pmx"] = [ch["pmx"][i] for i in _idxs]
+        ch["pc"] = [ch["pc"][i] for i in _idxs]
+CHAINS = [ch for ch in CHAINS if not ch.get("dropped")]
+# 级联解析:被裁骨的映射目标本身也可能被抽稀(裙列→幸存列的被裁行),沿链追到最终幸存骨
+_survset = set()
+for ch in CHAINS:
+    _survset.update(ch["pmx"])
+for _pmxn in list(_drop_to):
+    for _guard in range(12):
+        _tgt = _drop_to.get(_pmxn)
+        if _tgt in _survset or _tgt not in _drop_to:
+            break
+        _drop_to[_pmxn] = _drop_to[_tgt]
+    if _drop_to.get(_pmxn) not in _survset:
+        del _drop_to[_pmxn]   # 找不到幸存目标→回落核心父骨
+# 重建 PCB/PCPMX:只含幸存骨;被裁 blender 骨 -> 幸存Pc名
+DROPMAP_BL = {}
+for _pmxn, _surv in _drop_to.items():
+    _bl = _p2b.get(_pmxn)
+    if _bl and _surv in PC:
+        DROPMAP_BL[_bl] = PC[_surv]
+PCB = {}
+PCPMX = {}
+for ch in CHAINS:
+    for _pmxn, _pc in zip(ch["pmx"], ch["pc"]):
+        _bl = _p2b.get(_pmxn)
+        if _bl:
+            PCB[_bl] = _pc
+            PCPMX[_pc] = _pmxn
+print("PHYS_PRUNE kept", len(PCB), "remapped", len(DROPMAP_BL), "chains", len(CHAINS),
+      "lendist", sorted(collections.Counter(len(c["pc"]) for c in CHAINS).items()))
+
 #@STAGE 2 骨名映射(建映射)
 cache = {}
 def resolve(bone):
     if bone is None:
         return "Hip"
+    if bone.name in PCB:
+        cache[bone.name] = PCB[bone.name]
+        return PCB[bone.name]
+    if bone.name in DROPMAP_BL:
+        cache[bone.name] = DROPMAP_BL[bone.name]
+        return DROPMAP_BL[bone.name]
     if bone.name in cache:
         return cache[bone.name]
     hit = match_bone(bone.name)
@@ -195,6 +348,45 @@ for b in pmx_arm.data.bones:
     bone_map[b.name] = resolve(b)
 used = collections.Counter(bone_map.values())
 print("BONE_MAP", used.most_common(10))
+
+#@STAGE 2.5 物理骨父级解析(沿PMX骨层级,頭→Head跟眼神;核心祖先供臂链A→T判定)
+PC_PARENT, PC_CORE = {}, {}
+for _b in pmx_arm.data.bones:
+    if _b.name not in PCB:
+        continue
+    _pc = PCB[_b.name]
+    _p = _b.parent
+    while _p is not None and _p.name.startswith(("_dummy_", "_shadow_")):
+        _p = _p.parent
+    if _p is not None and _p.name in PCB:
+        PC_PARENT[_pc] = ("pc", PCB[_p.name])
+    elif _p is not None and _p.name.split(".")[0] == "頭":
+        PC_PARENT[_pc] = ("core", "Head")
+        PC_CORE[_pc] = "Head"
+    else:
+        _core = resolve(_p) if _p is not None else "Hip"
+        PC_PARENT[_pc] = ("core", _core)
+        PC_CORE[_pc] = _core
+for _pass in range(8):
+    for _pc, _pp in PC_PARENT.items():
+        if PC_CORE.get(_pc):
+            continue
+        if _pp[0] == "pc" and PC_CORE.get(_pp[1]):
+            PC_CORE[_pc] = PC_CORE[_pp[1]]
+        elif _pp[0] == "core":
+            PC_CORE[_pc] = _pp[1]
+    else:
+        continue
+    break
+for _pc in PC_PARENT:
+    if not PC_CORE.get(_pc):
+        PC_CORE[_pc] = "Hip"
+ARM_PC = {"L_": set(), "R_": set()}
+for _pc, _core in PC_CORE.items():
+    for _s in ("L_", "R_"):
+        if _core.startswith(_s) and any(k in _core for k in ("UpperArm", "Forearm", "Hand", "Shoulder", "Thumb", "Index", "Middle", "Ring", "Pinky", "Palm")):
+            ARM_PC[_s].add(_pc)
+print("PHYS_PARENT core-roots", sum(1 for v in PC_PARENT.values() if v[0] == "core"), "arm-attached", {k: len(v) for k, v in ARM_PC.items()})
 
 # 关节位底表：直接命中的 PMX 骨世界位（父级兜底 resolve 不算——继承的 Hip 位不能当关节）。
 # stage5 骨骼适配把每根映射骨的 head 直接 snap 到这里,比按顶点质心推准。
@@ -237,8 +429,34 @@ for _s in "LR":
                 _pn = resolve(_pb.parent) if _pb.parent else None
                 _nb.parent = _eb.get(_pn) or _eb[f"{_s}_UpperArm"]
             _slv_new += 1
+# Pc物理骨入骨架:位置取PMX骨世界位。父级两遍赋值——链内强制线性父级(chain沿父链解算,
+# 链顺序=物理顺序,PMX原层级若与链分组冲突以链为准),链根按PC_PARENT挂核心/宿主物理骨
+_pc_new = 0
+for _b in pmx_arm.data.bones:
+    if _b.name not in PCB:
+        continue
+    _pc = PCB[_b.name]
+    if _pc in _eb:
+        continue
+    _nb = _eb.new(_pc)
+    _nb.head = _arm_winv @ (pmx_arm.matrix_world @ _b.head_local)
+    _nb.tail = _arm_winv @ (pmx_arm.matrix_world @ _b.tail_local)
+    if (_nb.tail - _nb.head).length < 1e-6:
+        _nb.tail = _nb.head + Vector((0, 0, 0.005))
+    _nb.use_connect = False
+    _pc_new += 1
+for ch in CHAINS:
+    for _i, _pc in enumerate(ch["pc"]):
+        _nb = _eb.get(_pc)
+        if _nb is None:
+            continue
+        if _i == 0:
+            _kind, _pn = PC_PARENT.get(_pc, ("core", "Hip"))
+            _nb.parent = _eb.get(_pn)
+        else:
+            _nb.parent = _eb.get(ch["pc"][_i - 1])
 bpy.ops.object.mode_set(mode="OBJECT")
-print("SLV_BONES", _slv_new)
+print("SLV_BONES", _slv_new, "PC_BONES", _pc_new)
 
 #@STAGE 4 权重转移到RE4骨(只改权重)
 IGNORE = {"mmd_edge_scale", "mmd_vertex_order"}
@@ -274,6 +492,13 @@ for v in char.data.vertices:
         groups[name].add([v.index], w / tot, "REPLACE")
     dom[top[0][0]] += 1
 print("DOMINANT", dom.most_common(12))
+_pcw = collections.Counter()
+_idx2name = {vg.index: nm for nm, vg in groups.items()}
+for v in char.data.vertices:
+    for g in v.groups:
+        if g.weight > 1e-4 and _idx2name.get(g.group, "").startswith("Pc"):
+            _pcw[_idx2name[g.group]] += 1
+print("PC_WEIGHTED", len(_pcw), "of", sum(1 for n in groups if n.startswith("Pc")), "sample", _pcw.most_common(6))
 for mat in char.data.materials:
     if not mat or not mat.use_nodes:
         continue
@@ -343,8 +568,8 @@ def _move_bones(eb, fn):
     mw = arm.matrix_world
     winv = mw.inverted()
     for b in eb:
-        if b.name.startswith("Slv"):
-            continue
+        if b.name.startswith(("Slv", "Pc")):
+            continue  # 物理骨位就是PMX网格原位,不做平移/缩放
         for attr in ("head", "tail"):
             setattr(b, attr, winv @ fn(mw @ getattr(b, attr)))
 
@@ -352,8 +577,8 @@ def _bone_subtree(eb, root):
     out, stack = [], [eb[root]]
     while stack:
         b = stack.pop()
-        if b.name.startswith("Slv"):
-            continue  # 袖骨阵钉在网格原位，不跟臂骨变换
+        if b.name.startswith(("Slv", "Pc")):
+            continue  # 袖骨阵/物理骨钉在网格原位，不跟臂骨变换
         out.append(b)
         stack.extend(b.children)
     return out
@@ -422,8 +647,8 @@ def fit_bones_to_mesh():
     winv = arm.matrix_world.inverted()
     eb = _edit_bones()
     for b in eb:  # edit_bones按层级序遍历,父先于子
-        if b.name.startswith("Slv"):
-            continue
+        if b.name.startswith(("Slv", "Pc")):
+            continue  # 物理骨不snap,位置保持PMX网格原位
         if b.name in PMX_JOINTS:
             SNAP_DELTAS[b.name] = (winv @ PMX_JOINTS[b.name]) - b.head
         elif b.parent and b.parent.name in SNAP_DELTAS:
@@ -499,7 +724,7 @@ def _arm_side_fit(s):
     arm_vg = {i for i, g in enumerate(char.vertex_groups)
               if (g.name.startswith(s) and any(k in g.name for k in
                   ("UpperArm", "Forearm", "Hand", "Thumb", "Index", "Middle", "Ring", "Pinky", "Palm")))
-              or g.name.startswith(f"Slv{side1}")}
+              or g.name.startswith(f"Slv{side1}") or g.name in ARM_PC[s]}
     moved = 0
     for v in char.data.vertices:
         w = sum(g.weight for g in v.groups if g.group in arm_vg)
@@ -513,7 +738,7 @@ def _arm_side_fit(s):
     # 2) Slv 袖骨阵整组绕肩点转(保持在旋转后的袖网原位)
     eb = _edit_bones()
     for b in eb:
-        if b.name.startswith(f"Slv{side1}"):
+        if b.name.startswith(f"Slv{side1}") or b.name in ARM_PC[s]:
             for attr in ("head", "tail"):
                 setattr(b, attr, winv_a @ (pivot + R @ (mw_a @ getattr(b, attr) - pivot)))
     _end_edit()
@@ -523,7 +748,7 @@ def _arm_side_fit(s):
     eb = _edit_bones()
     ad = {}
     for b in eb:
-        if (b.name.startswith("Slv") or not b.name.startswith(s)
+        if (b.name.startswith(("Slv", "Pc")) or not b.name.startswith(s)
                 or _bone_group(b.name) != "arm"):
             continue
         if b.name in PMX_JOINTS:
@@ -808,18 +1033,18 @@ for _name, _objs in by_name.items():
         _w = _rule(_v.co.z)
         if _w <= 0:
             continue
-        _groups = [g for g in _v.groups if g.weight > 1e-4]
-        _groups.sort(key=lambda g: g.weight, reverse=True)
+        _groups = [(g.group, g.weight) for g in _v.groups if g.weight > 1e-4]
+        _groups.sort(key=lambda t: t[1], reverse=True)
         _vg.add([_v.index], _w, "REPLACE")
         if _w >= 0.999:
-            for _g in _groups:
-                if _g.group != _vg.index:
-                    _o.vertex_groups[_g.group].add([_v.index], 0.0, "REPLACE")
-        elif _groups and _groups[0].group != _vg.index:
-            _o.vertex_groups[_groups[0].group].add([_v.index], 1.0 - _w, "REPLACE")
-            for _g in _groups[1:]:
-                if _g.group != _vg.index:
-                    _o.vertex_groups[_g.group].add([_v.index], 0.0, "REPLACE")
+            for _gi, _gw in _groups:
+                if _gi != _vg.index:
+                    _o.vertex_groups[_gi].add([_v.index], 0.0, "REPLACE")
+        elif _groups and _groups[0][0] != _vg.index:
+            _o.vertex_groups[_groups[0][0]].add([_v.index], 1.0 - _w, "REPLACE")
+            for _gi, _gw in _groups[1:]:
+                if _gi != _vg.index:
+                    _o.vertex_groups[_gi].add([_v.index], 0.0, "REPLACE")
         _moved += 1
     print("HEAD_REBIND", _name, _moved)
 # 袖权重不动：挂袖布料在 Slv 骨阵上走链物理，紧袖是 PMX 原绑（ひじ→Forearm）。
@@ -972,19 +1197,24 @@ def write_eye_atlas(srcs, path):
 if eye_srcs:
     atlas_png = os.path.join(os.path.dirname(OUT), "eye_atlas.png")
     write_eye_atlas(eye_srcs, atlas_png)
-    tool = bpy.context.scene.tex_convert_tool
+    try:
+        tool = bpy.context.scene.tex_convert_tool
+    except AttributeError:
+        print("EYE_TEX_SKIP tex_convert_tool unavailable")
+        tool = None
     tex_out = os.path.join(os.path.dirname(OUT), "metal2_ALBD.tex.143221013")
-    tool.target = "RE4"
-    tool.preset = "COLOR"
-    tool.format = "BC7_UNORM_SRGB"
-    tool.generate_mipmaps = True
-    tool.channel_mode = "SINGLE"
-    tool.src_a = atlas_png
-    tool.output_path = tex_out
-    tool.resize_enabled = False
-    tool.detail_enabled = False
-    tool.color_adjust_enabled = False
-    print("EYE_TEX", bpy.ops.mt.tex_convert_dialog("EXEC_DEFAULT"), os.path.getsize(tex_out) if os.path.isfile(tex_out) else 0)
+    if tool is not None:
+        tool.target = "RE4"
+        tool.preset = "COLOR"
+        tool.format = "BC7_UNORM_SRGB"
+        tool.generate_mipmaps = True
+        tool.channel_mode = "SINGLE"
+        tool.src_a = atlas_png
+        tool.output_path = tex_out
+        tool.resize_enabled = False
+        tool.detail_enabled = False
+        tool.color_adjust_enabled = False
+        print("EYE_TEX", bpy.ops.mt.tex_convert_dialog("EXEC_DEFAULT"), os.path.getsize(tex_out) if os.path.isfile(tex_out) else 0)
 
 skel_src = SKEL_SRC
 skel_orig = os.path.join(os.path.dirname(OUT), "cha000.skeleton.5.original")
@@ -1015,7 +1245,7 @@ def seated_locals(names):
 
 # stage6 已把全部非 Slv 骨重定位/旋转，skeleton.5 必须写每根骨的实际局部变换，
 # 否则游戏骨架仍是 Leon 原姿态而网格绑定的是转过的骨 → 手臂变形。
-seated = seated_locals([b.name for b in arm.data.bones if not b.name.startswith("Slv")])
+seated = seated_locals([b.name for b in arm.data.bones if not b.name.startswith(("Slv", "Pc"))])
 for bone in skel.boneEntryList:
     if bone.boneName not in seated:
         continue
@@ -1073,6 +1303,66 @@ def build_slv_chain():
             ng.nodeCount = 16
             ng.windID = 0
             c.ChainGroupList.append(ng)
+    # Pc物理链:terminate=末骨,nodeCount=链长;mass→gravityCoef,PMX关节限位×7→angleLimitRad,
+    # 方向四元数按指南公式:骨段方向表达在父骨rest系,+X为基准(fix_quats验证版)
+    amw = arm.matrix_world
+    src_set = next((s for s in c.ChainSettingsList if s.id == src_grp.settingID), c.ChainSettingsList[0])
+    pc_set = _copy.deepcopy(src_set)
+    pc_set.id = max(s.id for s in c.ChainSettingsList) + 1
+    pc_set.damping = 0.30; pc_set.minDamping = 0.26
+    pc_set.secondDamping = 0.05; pc_set.secondMinDamping = 0.05
+    pc_set.hardness = 0.3
+    pc_set.gravityY = -15.0
+    pc_set.reduceSelfDistanceRate = 0.15
+    pc_set.springForce = 0.0
+    pc_set.springLimitRate = 0.0; pc_set.springMaxVelocity = 0.0
+    pc_set.windEffectCoef = 0.05; pc_set.envWindEffectCoef = 0.10
+    c.ChainSettingsList.append(pc_set)
+    terms = {g.terminateNodeName for g in c.ChainGroupList}
+    pc_groups = 0
+    for chn in CHAINS:
+        if len(chn["pc"]) < 2:
+            continue  # 单骨链无摆动意义,骨头保留在网格里刚随父级
+        term = chn["pc"][-1]
+        if term in terms:
+            continue
+        seq = chn["pc"]
+        ng = _copy.deepcopy(src_grp)
+        ng.terminateNodeName = term
+        ng.terminateNodeNameHash = hash_wide(term)
+        ng.nodeCount = len(seq)
+        ng.settingID = pc_set.id
+        ng.windID = 0
+        ng.nodeList = []
+        for i, pcn in enumerate(seq):
+            nd = _copy.deepcopy(src_grp.nodeList[min(i, len(src_grp.nodeList) - 1)])
+            pmxn = PCPMX[pcn]
+            nd.gravityCoef = min(1.0, max(0.25, _bmass.get(pmxn, 1.0)))
+            lim = _jlim.get(pmxn, 0) * 7.0
+            if lim <= 0.01:
+                lim = 0.3 + 0.04 * i
+            nd.angleLimitRad = min(1.65, max(0.18, lim))
+            nd.collisionRadius = min(0.05, max(0.008, _brad.get(pmxn, 0.25) * 0.08))
+            nd.collisionFilterFlags = 2
+            nd.angleLimitRestitution = 0.0
+            nd.windCoef = 1.0
+            sb = arm.data.bones[pcn]
+            if i < len(seq) - 1:
+                nb = arm.data.bones[seq[i + 1]]
+                dirw = ((amw @ nb.head_local) - (amw @ sb.head_local)).normalized()
+            else:
+                pb = arm.data.bones[seq[i - 1]]
+                dirw = ((amw @ sb.head_local) - (amw @ pb.head_local)).normalized()
+            pr = (amw @ sb.parent.matrix_local).to_quaternion() if sb.parent else Quaternion()
+            dirp = (pr.inverted() @ dirw).normalized()
+            q = Vector((1, 0, 0)).rotation_difference(dirp)
+            nd.angleLimitDirectionX = q.x; nd.angleLimitDirectionY = q.y
+            nd.angleLimitDirectionZ = q.z; nd.angleLimitDirectionW = q.w
+            ng.nodeList.append(nd)
+        c.ChainGroupList.append(ng)
+        pc_groups += 1
+    c.Header.chainSettingsCount = len(c.ChainSettingsList)
+    print("PC_CHAIN groups", pc_groups)
     for st in c.ChainSettingsList:
         for attr in ("padding", "padding2", "shockAbsorptionRate"):
             v = getattr(st, attr, None)
