@@ -351,3 +351,12 @@ build_retarget.py 现在自动把 PMX 刚体/关节物理转成 RE chain,不用�
 
 裁剪参数在 STAGE 1.6 顶部(MAXLEN/GRID_STRIDE),验证脚本样板 E:\mod_make\RE4_Aha\run\verify_phys.py
 (terminate 存在性+父链覆盖 nodeCount+权重覆盖)。性能不够就把 MAXLEN 调 4 或 GRID_STRIDE 调 4。
+
+
+## 武器网格替换（wp 系列，如小刀 wp5000）
+
+- 武器 mesh 是静态小骨架（root/_00/_100），全部顶点刚绑 _00；原版小刀 LOD0~4 五个 Group 同几何低配版，替换时只留 Group_0 单 LOD 即可。
+- 材质必须保持 mdf 引用的原名（小刀 CombatKnife_Mat），UV 用道具自身的；贴图直接**同名覆盖**松散文件（wp5000_CombatKnife_ALBD/NRMR.tex.143221013），mdf2 不用动。
+- 流程范本：ptools/re4r_mod/build_cane_knife.py（假面杖→小刀）+ convert_cane_tex.py。要点：握点移到原点、刃长方向对齐原武器（小刀沿 -Y，尖在 -0.267）、多材质 PMX 道具用 UV 格子合图并单材质。
+- **大坑：mmd_tools 导入的网格自带 Basis shape key**，mesh.data.transform() 只改顶点不改 shape key，而 RE-Mesh-Editor 导出走 evaluated 网格（shape key 生效）——几何变换会被静���抵消，导出的是原始朝向！必须 obj.shape_key_clear() 再导出。
+- 附带坑：mmd_tools 会把 PMX 刚体可视化成小 mesh（材质名 mmd_tools_rigid_*），join 前必须剔除；残留 armature 修改器也要清掉只留一个指向目标骨架的。
