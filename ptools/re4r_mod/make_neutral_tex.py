@@ -1,7 +1,8 @@
 """平整法线和黑自发光，避免夕的法线贴图把皮肤染绿。"""
-import bpy, os
+import bpy, os, sys
 
-OUT = r"C:\modemake\odette_re4\run_20261005_2030\out_retarget"
+bpy.ops.preferences.addon_enable(module="Modding_Toolkit")
+OUT = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else r"C:\modemake\odette_re4\run_20261005_2030\out_retarget"
 os.makedirs(OUT, exist_ok=True)
 
 def save_png(path, rgba):

@@ -1,5 +1,6 @@
 import bpy, os, sys, json
 
+bpy.ops.preferences.addon_enable(module="Modding_Toolkit")
 manifest_path, out_dir = sys.argv[sys.argv.index("--") + 1:]
 os.makedirs(out_dir, exist_ok=True)
 with open(manifest_path, encoding="utf-8") as f:

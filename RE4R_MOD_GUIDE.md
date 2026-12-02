@@ -11,8 +11,10 @@
 不传参数就是当前菲谢尔路径（脚本顶部 `DEFAULTS`）。捐赠网格必须是黄昏江湖那份 T 字骨架，10568 字节，不要用原版解包（手臂下垂，骨架 5512 字节）。
 
 ```text
-blender --background --python ptools/re4r_mod/build_retarget.py
+blender --background --python ptools/re4r_mod/build_retarget.py -- donor.mesh pmx out.mesh manifest.json rest.png [prop.pmx]
 ```
+
+第 6 个 `prop.pmx` 可选，用来并入手持小道具（例如阿哈的 `假面.pmx`）：道具原点视为握把，贴到左手腕并刚性绑 `手首.L`，材质仍按 manifest 的 PMX 材质名分槽。
 
 脚本结束时如果 `re4` 没在运行，会把身体网格复制到 `cha000`–`cha003` 的 `*_00`，并写上 `cha000.skeleton.5`。不覆盖 mdf。游戏开着就只打印 `INSTALL_SKIP`。
 

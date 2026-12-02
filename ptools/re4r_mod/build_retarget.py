@@ -13,7 +13,9 @@ DEFAULTS = [
     r"E:\mod_make\RE4_Fischl\guide_run\manifest.json",
     r"E:\mod_make\RE4_Fischl\guide_run\out\rest.png",
 ]
-DONOR, PMX, OUT, MANIFEST, PNG = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else DEFAULTS
+ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else DEFAULTS
+DONOR, PMX, OUT, MANIFEST, PNG = ARGS[:5]
+PROP = ARGS[5] if len(ARGS) > 5 else ""
 SKEL_SRC = r"E:\mod_make\RE4_Fischl\guide_run\DuskJianghu\natives\STM\_Chainsaw\Character\ch\cha0\cha000.skeleton.5"
 GAME_CHA = r"G:\SteamLibrary\steamapps\common\RESIDENT EVIL 4  BIOHAZARD RE4\natives\STM\_Chainsaw\Character\ch\cha0"
 CORE = {
@@ -121,7 +123,36 @@ for o in list(bpy.data.objects):
         c.objects.unlink(o)
     scene_coll.objects.link(o)
     o.hide_set(False)
-pmx_arm = next(o for o in bpy.data.objects if o.type == "ARMATURE" and o != arm)
+pmx_arm = max((o for o in bpy.data.objects if o.type == "ARMATURE" and o != arm), key=lambda o: len(o.data.bones))
+if PROP:
+    # 可选手持小道具 PMX（如阿哈的假面桿）：原点当握把，贴到左手腕，全部刚绑手骨。
+    # 道具骨不并入人骨架；网格随后跟主体一起 join，臂部 A→T 旋转时会自动带走。
+    before_prop = set(bpy.data.objects)
+    bpy.ops.mmd_tools.import_model(filepath=PROP, scale=0.08)
+    prop_new = [o for o in bpy.data.objects if o not in before_prop]
+    for o in prop_new:
+        if o.name in scene_coll.objects:
+            continue
+        for c in list(o.users_collection):
+            c.objects.unlink(o)
+        scene_coll.objects.link(o)
+        o.hide_set(False)
+    hand = pmx_arm.data.bones.get("手首.L") or pmx_arm.data.bones.get("手首.R")
+    grip = (pmx_arm.matrix_world @ hand.head_local) + Vector((0.0, -0.025, -0.015)) if hand else Vector((0, 0, 0))
+    prop_meshes = [o for o in prop_new if o.type == "MESH" and o.vertex_groups]
+    for pm in prop_meshes:
+        mat = Matrix.Translation(grip) @ pm.matrix_world
+        pm.parent = None
+        pm.matrix_basis = Matrix.Identity(4)
+        pm.data.transform(mat)
+        for vg in list(pm.vertex_groups):
+            pm.vertex_groups.remove(vg)
+        vg = pm.vertex_groups.new(name="手首.L" if hand and hand.name.endswith(".L") else "手首.R")
+        vg.add(list(range(len(pm.data.vertices))), 1.0, "REPLACE")
+    for o in prop_new:
+        if o.type == "ARMATURE" or (o.type == "MESH" and not o.vertex_groups):
+            bpy.data.objects.remove(o, do_unlink=True)
+    print("PROP_MERGE", os.path.basename(PROP), [(o.name, len(o.data.vertices)) for o in prop_meshes], "grip", tuple(round(x, 3) for x in grip))
 meshes = [o for o in bpy.data.objects if o.type == "MESH" and o.vertex_groups]
 caps = [o for o in bpy.data.objects if o.type == "MESH" and not o.vertex_groups]
 print("KEEP", [(o.name, len(o.data.vertices)) for o in meshes], "DROP_CAPS", len(caps), sum(len(o.data.vertices) for o in caps))
