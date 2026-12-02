@@ -360,3 +360,10 @@ build_retarget.py 现在自动把 PMX 刚体/关节物理转成 RE chain,不用�
 - 流程范本：ptools/re4r_mod/build_cane_knife.py（假面杖→小刀）+ convert_cane_tex.py。要点：握点移到原点、刃长方向对齐原武器（小刀沿 -Y，尖在 -0.267）、多材质 PMX 道具用 UV 格子合图并单材质。
 - **大坑：mmd_tools 导入的网格自带 Basis shape key**，mesh.data.transform() 只改顶点不改 shape key，而 RE-Mesh-Editor 导出走 evaluated 网格（shape key 生效）——几何变换会被静���抵消，导出的是原始朝向！必须 obj.shape_key_clear() 再导出。
 - 附带坑：mmd_tools 会把 PMX 刚体可视化成小 mesh（材质名 mmd_tools_rigid_*），join 前必须剔除；残留 armature 修改器也要清掉只留一个指向目标骨架的。
+
+
+## 无物理基线降级(strip_pc_bones.py)
+
+- 物理 mesh 拆掉 chain 后,Pc 网格骨失去驱动、冻结在绑定姿,部分权重顶点被拉成横飞的长丝条——**Pc 骨必须连骨带权重一起剥离**,不能只撤 chain。
+- ptools/re4r_mod/strip_pc_bones.py:沿骨父链爬每根 Pc 骨的链锚核心骨(发链→Head、裙列→Hip/Spine、袖列→臂骨),Pc 权重按比例并入锚骨,归一化后删 Pc 顶点组与骨骼重导出,得到纯刚性基线。
+- ptools/re4r_mod/render_zones.py:按主导权重骨着顶点色,workbench 三视角渲染分区图,供监控页面对照。
