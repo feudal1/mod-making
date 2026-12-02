@@ -1021,6 +1021,8 @@ for name, objs in by_name.items():
 HEAD_CUT, HEAD_BAND = 1.44, 0.04
 for _name, _objs in by_name.items():
     _o = _objs[0]
+    if _name == "metal2" and PROP:
+        continue  # 并入手持道具时 metal2=道具槽,必须保持手部绑定,不能跟 Head(阿哈面具飘头bug)
     if _name in ("jin", "metal2"):
         _rule = lambda z: 1.0
     elif _name in ("dress2", "yifu"):
