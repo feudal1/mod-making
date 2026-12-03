@@ -1348,7 +1348,7 @@ def build_slv_chain():
                     lim = 0.1
                 nd.angleLimitRad = min(0.22, max(0.06, lim))
                 nd.gravityCoef = min(nd.gravityCoef, 0.3)   # 胸减重力,防下垂塌陷
-            elif any(w in _k for w in ("髪", "髮", "劉海")):
+            elif any(w in _k for w in ("髪", "髮", "劉海", "袖", "帶", "帯", "背鏈", "月", "領結", "领带", "耳環")):
                 lim = _jlim.get(pmxn, 0) * 3.0
                 if lim <= 0.01:
                     lim = 0.2 + 0.03 * i
