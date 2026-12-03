@@ -1161,6 +1161,20 @@ if "RE4_Aha" in OUT:
         _kv9 = {v.index for v in _body9.data.vertices
                 if sum(g.weight for g in v.groups if g.group in _tg9) >= 0.5}
         _kf9 = {p.index for p in _body9.data.polygons if len(set(p.vertices) & _kv9) >= 2}
+        # 嘴唇皱缩修复: 阿哈唇骨(唇L系)被物理预算裁剪后权重乱并到Pc81颈链/脊柱,
+        # 和Head权重两头扯把嘴扯成皱团。脸部高度(z>1.35)的body顶点带任何Pc权重的一律强制纯Head。
+        _hg = _body9.vertex_groups.get("Head")
+        if _hg is None:
+            _hg = _body9.vertex_groups.new(name="Head")
+        if True:
+            _facefix = [v.index for v in _body9.data.vertices
+                        if v.co.z > 1.35 and any(g.weight > 0.01 and _body9.vertex_groups[g.group].name.startswith("Pc") for g in v.groups)]
+            for _vi in _facefix:
+                _v = _body9.data.vertices[_vi]
+                for _g in list(_v.groups):
+                    _body9.vertex_groups[_g.group].add([_vi], 0.0, "REPLACE")
+                _hg.add([_vi], 1.0, "REPLACE")
+            print("FACEPC_FIX verts", len(_facefix))
         print("SLVMOON_KILL verts", len(_kv9), "faces", len(_kf9), "vgs", len(_tg9))
         if _kf9:
             bm9 = _bm9.new(); bm9.from_mesh(_body9.data)
@@ -1432,7 +1446,14 @@ def build_slv_chain():
     probe = subprocess.run(["tasklist", "/FI", "IMAGENAME eq re4.exe"], capture_output=True, text=True)
     if "re4.exe" in (probe.stdout or "").lower():
         print("CHAIN_SKIP re4 running, wrote", out); return
-    dests = [os.path.join(GAME_CHA, f"cha00{n}", "00", f"cha00{n}_00.chain.53") for n in range(4)]
+    # 2026-12-05 破案: 游戏从 cha0 根级/cha00N 根级加载 chain, 不是 00 子目录!
+    # 清理残留时误删根级 chain 导致物理全灭, 00 子目录里的 chain 游戏从不读取(网格才走 00 子目录)。
+    # 三个候选位置全铺保险, 多余路径游戏不引用则无害。
+    dests = []
+    for n in range(4):
+        dests.append(os.path.join(GAME_CHA, f"cha00{n}", "00", f"cha00{n}_00.chain.53"))
+        dests.append(os.path.join(GAME_CHA, f"cha00{n}", f"cha00{n}_00.chain.53"))
+        dests.append(os.path.join(GAME_CHA, f"cha00{n}_00.chain.53"))
     for d in dests:
         shutil.copy2(out, d)
     print("CHAIN groups", len(c.ChainGroupList), "->", len(dests) + 1, "files")
