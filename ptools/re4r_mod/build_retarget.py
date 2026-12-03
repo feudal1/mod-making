@@ -1498,6 +1498,13 @@ def build_slv_chain():
         else:
             print("CAPSULES_SKIP lili chain missing")
     c.Header.chainModelCollisionCount = len(c.ChainCollisionList)
+    if c.ChainCollisionList:
+        # RE4R 官方 v53 chain 全部 modelCollisionSearch=1；模板链是0，会导致碰撞表虽被读取但不参与检索。
+        c.Header.modelCollisionSearch = 1
+        for col in c.ChainCollisionList:
+            # 碰撞体旋转偏移必须是合法四元数；莉莉模板是(0,0,0,0)，这里统一改成单位旋转。
+            if abs(col.rotOffsetX) + abs(col.rotOffsetY) + abs(col.rotOffsetZ) + abs(col.rotOffsetW) < 1e-6:
+                col.rotOffsetX = 0.0; col.rotOffsetY = 0.0; col.rotOffsetZ = 0.0; col.rotOffsetW = 1.0
     out = os.path.join(os.path.dirname(OUT), "cha000_00.chain.53")
     writeREChain(c, out)
     probe = subprocess.run(["tasklist", "/FI", "IMAGENAME eq re4.exe"], capture_output=True, text=True)
