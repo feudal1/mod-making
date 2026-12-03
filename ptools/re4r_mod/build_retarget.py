@@ -1186,8 +1186,11 @@ if "RE4_Aha" in OUT:
         if _hg is None:
             _hg = _body9.vertex_groups.new(name="Head")
         if True:
+            # 只限脸/下巴小区(|x|<0.15): 之前全z>1.35扫,把肩袖物理件(袖口披布z达1.4+)也绑死头骨,
+            # 变成横戳的"机翼"(2026-12-03实战: FACEPC误伤1897顶点里大半是袖子)
             _facefix = [v.index for v in _body9.data.vertices
-                        if v.co.z > 1.35 and any(g.weight > 0.01 and _body9.vertex_groups[g.group].name.startswith("Pc") for g in v.groups)]
+                        if v.co.z > 1.35 and abs(v.co.x) < 0.15
+                        and any(g.weight > 0.01 and _body9.vertex_groups[g.group].name.startswith("Pc") for g in v.groups)]
             for _vi in _facefix:
                 _v = _body9.data.vertices[_vi]
                 for _g in list(_v.groups):
@@ -1386,6 +1389,11 @@ def build_slv_chain():
     for chn in CHAINS:
         if len(chn["pc"]) < 2:
             continue  # 单骨链无摆动意义,骨头保留在网格里刚随父级
+        if "胸" in chn["key"]:
+            # 胸链刚性化(2026-12-03): 莉莉式π限位+弹簧回位在自造链上仍塌——RE chain无PMX刚体托举,
+            # 链驱动注定下垂。不生成链=胸骨停留绑定姿势=原版挺拔胸型,刚随脊柱。用户确认不要胸物理。
+            print("RIGID_CHEST skip chain", chn["key"], len(chn["pc"]))
+            continue
 
         term = chn["pc"][-1]
         if term in terms:
