@@ -441,3 +441,32 @@ mdf2/pfb 里贴图和 chain 路径是 UTF-16LE 编码，按 ASCII 扫永远为�
 - 原版对照侧也要删/隐藏 睫/目影/目光 壳层（与转换版 DROP 一致），否则强制不透明后壳层变"黑纱蒙脸"，无法对比。
 - 材质→贴图权威映射直接从 PMX 二进制解析（mmd_tools.core.pmx.load），别按材质名猜——56/57 一次接全。
 - 阿哈构建完整调用（五参+道具）：`blender -b --python build_retarget.py -- donor.mesh pmx out.mesh manifest.json rest.png prop.pmx`，存档在 `run\rebuild_v8.py`。donor 用 RE4_Fischl 的 DuskJianghu 副本即可，prop=假面.pmx（手杖刀）。
+
+
+## 胸链乳摇破解(2026-12-04,提弗洛斯逆向)
+
+提弗洛斯mod(H:\BaiduNetdiskDownload\Tifuluosi Beautiful Dream,Ada cha200)乳摇实测有效,解剖其cha2\cha200_00.chain.53(仅912字节,**只含2条胸链**)得到working参数,与我们塌陷版的差异:
+
+| 参数 | 提弗洛斯(能动) | 我们之前(塌陷) |
+|------|------|------|
+| angleMode | **1** | 0 |
+| angleLimitRad | **1.309(75度锥)** | 3.14(=不限) |
+| collisionRadius | 0.01 | 0.03 |
+| collisionShape | 0 | 1 |
+| settings springForce | **0.1(弹簧回位!)** | 0(无回位->重力必胜->塌) |
+| settings damping/minDamping | 0.12/0.12 | 0.30/0.26 |
+| secondDamping | 0.08 | 0.05 |
+| hardness | 0.2 | 0.3 |
+| gravityY | -9.8 | -10 |
+| reduceSelfDistanceRate | 0.3 | 0.15 |
+| group endRotConstMax | 12.5 | (默认) |
+
+**核心机理**: 不是碰撞托举,是springForce=0.1弱弹簧把胸拉回绑定姿势+75度锥限位防过度下垂,重力全额=下垂势,弹簧反向=回位势,两力平衡形成乳摇。ngleMode=1是锥限位模式,π限位时代替不了。
+
+**结构**: 胸链独立文件/独立settings id(勿与发裙共用settings,springForce会硬化头发)。 terminate=breast/chest_X_tail,nodeCount=2(短链!)。
+
+**阿哈应用**: 
+un\fix_breast_chain.py后处理补丁(改既有chain文件,不用重建网格),
+un\deploy_breast.py部署13位置。管线RIGID_CHEST跳过逻辑待移除并改用本参数生成(下次重建时做)。
+
+**教训**: chain文件写出失败会留下半截损坏文件覆盖源文件——永远先写临时文件+回读验证再替换正本(本次out正本被 corrupt 后从gamebak恢复)。
