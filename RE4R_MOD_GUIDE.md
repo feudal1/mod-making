@@ -443,9 +443,11 @@ mdf2/pfb 里贴图和 chain 路径是 UTF-16LE 编码，按 ASCII 扫永远为�
 - `collisionFilterFlags` 是 **32 位掩码按位与**，不是组号：碰撞体、chain node、link collision 各有 mask，`bitwise AND != 0` 才碰撞；`-1`=全撞、`0`=不撞。RE4R 官方例：`chc002_50_05` 里 Head 球 flag `1`、手臂胶囊 flag `2`、发链节点 flag `3`（=同时吃 1+2）。
 - `_00` 与 `_20` 的碰撞表随各自 chain 文件走。我们 PMX 管线把发/裙/袖链全部放进 `_00` 后，`_20` 里的 Head 碰撞球**保护不到 `_00` 发链**；`build_retarget.py` 现在会把莉莉 `_20` 的 Head 球 + Spine/Shoulder/Hip 躯干胶囊复制进 `_00`，大腿跳过改用自造锥形胶囊。
 - **RE4R 官方不变量**：提取的 31 个官方 v53 chain（包括没有碰撞体的）`Header.modelCollisionSearch` 全是 `1`；我们模板链继承成 `0`，会出现“文件被游戏读取、碰撞表也在，但完全不生效”。移植/新建 chain 时必须置 `1`。
+- 官方碰撞链通常是 `calculateMode=3(Quality)`、`calculateStepTime=1.0`；模板链是 `1(Performance)/2.0`。组属性也不要沿用模板的 `33971`：RE4R 官方常见 `33803`，并让 settings 的 `groupDefaultAttr` 带 `32`（内部 chain collision；需要地面时官方也用 `96`）。
 - 碰撞体 `rotOffset` 是四元数，必须是合法旋转；莉莉模板里 12 个碰撞体全是 `(0,0,0,0)`，管线现在统一修成单位旋转 `(0,0,0,1)`。RE4R 官方碰撞体通常就是 identity。
+- RE4R `Head` 骨局部轴：`+Y` 向上、`+Z` 向前（阿哈 Blender 实测矩阵）。动漫头不能只抄真人头碰撞球心；阿哈头部包围中心约 `localY+0.056, localZ+0.044`，球半径先按 `0.095` 起步，不能只用莉莉的 `Y+0.07/Z0`。
 - 普通胶囊 `shape=2` 只看 `radius`，`endRadius` 无效；要首末不同半径必须写 `shape=5`（TaperedCapsule）。RE4R 官方 chain v53 有形状 5 实例，不是荒野独占。
-- 调穿模顺序：先修角度限制/朝向 → 确认 `modelCollisionSearch=1` 和合法碰撞旋转 → 加必要的身体碰撞体 → 再调节点半径/形状 → 最后才考虑 link collision。碰撞体不是越多越好。
+- 调穿模顺序：先修角度限制/朝向 → 确认 `modelCollisionSearch=1`、Quality/stepTime、官方 group/settings attr、合法碰撞旋转 → 按实际头部包络调碰撞体中心/半径 → 再调节点半径/形状 → 最后才考虑 link collision。碰撞体不是越多越好。
 
 ## 对比查看器补充经验（2026-12-03）
 

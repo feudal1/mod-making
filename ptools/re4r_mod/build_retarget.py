@@ -1494,6 +1494,13 @@ def build_slv_chain():
                     cap.radius = 0.085
                     cap.endRadius = 0.06
                     c.ChainCollisionList.append(cap)
+            # Head球不能照抄莉莉中心：阿哈/动漫头实际包围中心相对Head骨约 localY+0.056(向上)、localZ+0.044(向前)。
+            # 阿哈viewer.blend实测头宽0.155/高0.167/前后0.10；r=0.095 加节点半径后形成保守外壳。
+            for col in c.ChainCollisionList:
+                if col.jointNameHash == hash_wide("Head") and col.chainCollisionShape == 1:
+                    col.radius = 0.095
+                    col.posY = 0.056
+                    col.posZ = 0.044
             print("CAPSULES", len(c.ChainCollisionList))
         else:
             print("CAPSULES_SKIP lili chain missing")
@@ -1501,6 +1508,14 @@ def build_slv_chain():
     if c.ChainCollisionList:
         # RE4R 官方 v53 chain 全部 modelCollisionSearch=1；模板链是0，会导致碰撞表虽被读取但不参与检索。
         c.Header.modelCollisionSearch = 1
+        # 官方碰撞链用 Quality + stepTime 1；模板的 Performance/2 太粗，且 33971 不是 RE4R 官方组合。
+        c.Header.calculateMode = 3
+        c.Header.calculateStepTime = 1.0
+        for st in c.ChainSettingsList:
+            if st.groupDefaultAttr == 0:
+                st.groupDefaultAttr = 32
+        for grp in c.ChainGroupList:
+            grp.attrFlags = 33803
         for col in c.ChainCollisionList:
             # 碰撞体旋转偏移必须是合法四元数；莉莉模板是(0,0,0,0)，这里统一改成单位旋转。
             if abs(col.rotOffsetX) + abs(col.rotOffsetY) + abs(col.rotOffsetZ) + abs(col.rotOffsetW) < 1e-6:
