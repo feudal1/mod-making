@@ -1340,10 +1340,24 @@ def build_slv_chain():
             nd = _copy.deepcopy(src_grp.nodeList[min(i, len(src_grp.nodeList) - 1)])
             pmxn = PCPMX[pcn]
             nd.gravityCoef = min(1.0, max(0.25, _bmass.get(pmxn, 1.0)))
-            lim = _jlim.get(pmxn, 0) * 7.0
-            if lim <= 0.01:
-                lim = 0.3 + 0.04 * i
-            nd.angleLimitRad = min(1.65, max(0.18, lim))
+            # 分部位限位: ×7是为裙摆调的,胸/发直接套用会甩飞塌陷(阿哈实战:胸94°乱甩塌进躯干,侧发糊脸)
+            _k = chn["key"]
+            if "胸" in _k:
+                lim = _jlim.get(pmxn, 0) * 1.2
+                if lim <= 0.01:
+                    lim = 0.1
+                nd.angleLimitRad = min(0.22, max(0.06, lim))
+                nd.gravityCoef = min(nd.gravityCoef, 0.3)   # 胸减重力,防下垂塌陷
+            elif any(w in _k for w in ("髪", "髮", "劉海")):
+                lim = _jlim.get(pmxn, 0) * 3.0
+                if lim <= 0.01:
+                    lim = 0.2 + 0.03 * i
+                nd.angleLimitRad = min(0.7, max(0.12, lim))
+            else:
+                lim = _jlim.get(pmxn, 0) * 7.0
+                if lim <= 0.01:
+                    lim = 0.3 + 0.04 * i
+                nd.angleLimitRad = min(1.65, max(0.18, lim))
             nd.collisionRadius = min(0.05, max(0.008, _brad.get(pmxn, 0.25) * 0.08))
             nd.collisionFilterFlags = 2
             nd.angleLimitRestitution = 0.0
@@ -1376,8 +1390,7 @@ def build_slv_chain():
     probe = subprocess.run(["tasklist", "/FI", "IMAGENAME eq re4.exe"], capture_output=True, text=True)
     if "re4.exe" in (probe.stdout or "").lower():
         print("CHAIN_SKIP re4 running, wrote", out); return
-    dests = [os.path.join(GAME_CHA, f"cha00{n}_00.chain.53") for n in range(3)]
-    dests.append(os.path.join(GAME_CHA, "cha003", "cha003_00.chain.53"))
+    dests = [os.path.join(GAME_CHA, f"cha00{n}", "00", f"cha00{n}_00.chain.53") for n in range(4)]
     for d in dests:
         shutil.copy2(out, d)
     print("CHAIN groups", len(c.ChainGroupList), "->", len(dests) + 1, "files")
