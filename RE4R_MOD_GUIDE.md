@@ -288,7 +288,7 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
 | joint `limRot`（局部关节角 ~0.03→0.14 rad） | `node.angleLimitRad` | **不能 1:1 抄**！PMX 是关节局部角、RE 是锥偏转角，0.03 在 RE≈焊死=没物理。乘 ~7 到原生发链量级：0.26→1.65 |
 | joint `spring*=0` | `springForce=0` | |
 | joint `limLin=0`（节距刚性） | `reduceSelfDistanceRate=0.15` | |
-| rigid `collision_group` | `node.collisionFilterFlags` | 2=只撞链内部 |
+| rigid `collision_group` | `node.collisionFilterFlags` | **不是“组号”**，是 32 位掩码；链节点 mask 与碰撞体 bit 有交集才碰撞，`-1`=全撞、`0`=不撞 |
 | rigid `vAtt` 移动衰减递增 | 组级 `damping`（RE 无逐节阻尼，取均值 0.30） | 近似 |
 
 ### angleLimitDirection 语义（关键，错了布会卷起来）
@@ -434,6 +434,16 @@ mdf2/pfb 里贴图和 chain 路径是 UTF-16LE 编码，按 ASCII 扫永远为�
 - 成品 chain 里胸链限位是 π（等于不限），形状靠弹簧回位+正常重力维持；限位越收链条方向越拧坏。全局重力 -10（莉莉 -9.8），pipeline 原 -15 重 50% 是胸塌元凶之一。
 - 胶囊碰撞格式：4 个一组形状 2（骨段对+半径），莉莉 chain 是格式参考；但** capsule 不是物理不动的嫌疑——加载路径才是**。
 - 莉莉主 chain 没有头发链（只有尾/袖/胸/毛领）——她头发物理在 `_20` 头槽 chain 里；阿哈是全部 41 条都在主 chain（17 头发链血缘=父链爬到 Head/Neck）。
+
+## chain 碰撞体机制（2026-12-03 RE Chain 视频 + RE4R 官方链实拆）
+
+- 碰撞不是网格级精确碰撞，而是 **chain node 与 chain 文件内的简单几何体** 交互：球 `shape=1`、胶囊 `2`、锥形胶囊 `5` 最常用；OBB/Plane/LineSphere/LerpSphere 少用到先别碰。碰撞体挂骨（胶囊挂 joint→pairJoint 骨段），位置/半径按模型包络调。
+- **物理链本身不是整条都碰**：默认只在每个 chain node 处有一个球（node `collisionShape=1`），节点间有缝，碰撞体可从缝穿过。可以调大 `collisionRadius` 或把节点改胶囊 `2`/拉伸胶囊 `3` 补缝，但半径过大、碰撞过密会鼓包/抽搐；碰撞机制只能缓解穿模，不是万能修复。
+- 多条平行链之间的缝比单链节点缝更大。节点数相同的两条链可建 `ChainLinkData`，`nodeColLinkList` 形成一节节的链间联动碰撞，适合裙摆/披风这种成片布料；但联动碰撞覆盖面积大，过滤没配好会误伤，先别当第一手段。
+- `collisionFilterFlags` 是 **32 位掩码按位与**，不是组号：碰撞体、chain node、link collision 各有 mask，`bitwise AND != 0` 才碰撞；`-1`=全撞、`0`=不撞。RE4R 官方例：`chc002_50_05` 里 Head 球 flag `1`、手臂胶囊 flag `2`、发链节点 flag `3`（=同时吃 1+2）。
+- `_00` 与 `_20` 的碰撞表随各自 chain 文件走。我们 PMX 管线把发/裙/袖链全部放进 `_00` 后，`_20` 里的 Head 碰撞球**保护不到 `_00` 发链**；`build_retarget.py` 现在会把莉莉 `_20` 的 Head 球 + Spine/Shoulder/Hip 躯干胶囊复制进 `_00`，大腿跳过改用自造锥形胶囊。
+- 普通胶囊 `shape=2` 只看 `radius`，`endRadius` 无效；要首末不同半径必须写 `shape=5`（TaperedCapsule）。RE4R 官方 chain v53 有形状 5 实例，不是荒野独占。
+- 调穿模顺序：先修角度限制/朝向 → 加必要的身体碰撞体 → 再调节点半径/形状 → 最后才考虑 link collision。碰撞体不是越多越好。
 
 ## 对比查看器补充经验（2026-12-03）
 

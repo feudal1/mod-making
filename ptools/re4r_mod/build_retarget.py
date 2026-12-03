@@ -1455,20 +1455,42 @@ def build_slv_chain():
             if isinstance(v, float):
                 setattr(st, attr, int(v))
     c.Header.chainGroupCount = len(c.ChainGroupList)
-    #@STAGE 9.6 胶囊碰撞移植(2026-12-03): 莉莉pkg chain有4个手臂胶囊(形状2胶囊,joint→pairJoint骨段+半径)
-    # 全部照搬 + 自造大腿胶囊(裙穿腿用), 半径按她0.932骨架略缩
+    #@STAGE 9.6 碰撞体移植(2026-12-03): 莉莉pkg chain有4个手臂胶囊(形状2胶囊,joint→pairJoint骨段+半径)
+    # 全部照搬 + 自造大腿胶囊(裙穿腿用)。自动管线把发链也放进 _00, 所以还必须把 _20 的头/躯干碰撞复制过来;
+    # chain 的碰撞表随各自 chain 文件走, _20 里的 Head 球保护不到 _00 内的发链。
     if not c.ChainCollisionList:
         LILI_CHAIN = r"E:\mod_make\RE4_Lili\pkg\natives\STM\_Chainsaw\Character\ch\cha0\cha000_00.chain.53"
         if os.path.isfile(LILI_CHAIN):
             lc = readREChain(LILI_CHAIN)
             for col in lc.ChainCollisionList:
                 c.ChainCollisionList.append(_copy.deepcopy(col))
-            # 大腿胶囊: 照胶囊模板造 L/R Thigh→Shin, 半径0.085→0.06(她腿细,先保守)
+            LILI20_CHAIN = r"E:\mod_make\RE4_Lili\pkg\natives\STM\_Chainsaw\Character\ch\cha0\cha000_20.chain.53"
+            if os.path.isfile(LILI20_CHAIN):
+                hc = readREChain(LILI20_CHAIN)
+                existing = {(col.jointNameHash, col.pairJointNameHash, col.chainCollisionShape) for col in c.ChainCollisionList}
+                skip_pairs = {
+                    (hash_wide("L_Thigh"), hash_wide("L_Shin")),
+                    (hash_wide("R_Thigh"), hash_wide("R_Shin")),
+                }
+                copied20 = 0
+                for col in hc.ChainCollisionList:
+                    key = (col.jointNameHash, col.pairJointNameHash, col.chainCollisionShape)
+                    if (col.jointNameHash, col.pairJointNameHash) in skip_pairs or key in existing:
+                        continue  # 大腿用下面自造的锥形胶囊, 其余照抄头/肩/躯干
+                    c.ChainCollisionList.append(_copy.deepcopy(col))
+                    existing.add(key)
+                    copied20 += 1
+                print("HEAD_TORSO_COLLIDERS", copied20)
+            else:
+                print("HEAD_TORSO_COLLIDERS_SKIP lili20 chain missing")
+            # 大腿锥形胶囊: 照胶囊模板造 L/R Thigh→Shin, 半径0.085→0.06(她腿细,先保守)。
+            # 形状必须是5(TaperedCapsule); 形状2普通胶囊只看radius,endRadius无效(RE4R官方chain有形状5实例)。
             if lc.ChainCollisionList:
                 for side in ("L", "R"):
                     cap = _copy.deepcopy(lc.ChainCollisionList[0])
                     cap.jointNameHash = hash_wide(f"{side}_Thigh")
                     cap.pairJointNameHash = hash_wide(f"{side}_Shin")
+                    cap.chainCollisionShape = 5
                     cap.radius = 0.085
                     cap.endRadius = 0.06
                     c.ChainCollisionList.append(cap)
