@@ -1325,6 +1325,8 @@ def build_slv_chain():
     for chn in CHAINS:
         if len(chn["pc"]) < 2:
             continue  # 单骨链无摆动意义,骨头保留在网格里刚随父级
+        if "胸" in chn["key"]:
+            continue  # 胸链不驱动:RE chain无自碰撞托举,驱动即塌陷;骨留绑定姿=挺拔胸型刚随躯干(2026-12-03用户两轮回填)
         term = chn["pc"][-1]
         if term in terms:
             continue
