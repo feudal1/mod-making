@@ -402,3 +402,42 @@ build_retarget.py 现在自动把 PMX 刚体/关节物理转成 RE chain,不用�
 1. **中文版 Blender 节点名是翻译过的**: `nodes.get("Principled BSDF")` 永远 None——节点叫「原理化 BSDF」。必须按类型找: `next(nd for nd in nodes if nd.type=="BSDF_PRINCIPLED")`。症状: 贴图节点静默不建, 模型全白像没贴图。
 2. **RE 导出器不翻 UV 的 V 方向**: 查看器里贴原图直接用, 别翻 V——翻了采到颠倒区域, 裙子发黑渍、发肤发白。实测翻转前后渲染对比判死。
 3. **Blender 4.2+ 材质不透明**: `surface_render_method` 只有 'DITHERED'/'BLENDED', 没有 'OPAQUE'(设了静默失败)。MMD 材质透明裙摆的正确处理: 断开 Principled 的 Alpha 输入链接 + 值设 1.0 + surface_render_method='DITHERED'。alpha 不处理的话视口里裙子透明。
+
+## 嘴唇皱缩/顶点塌陷根因：删 shape keys 烘 morph 进 basis（2026-12-03 阿哈实锤结案）
+
+**症状**：转换后嘴唇皱成米字/星形，原版正常。绑定姿态就坏，与动画无关。
+
+**排查走过的弯路**（别再走）：先怀疑唇骨权重→数值对比唇表面顶点与原版逐位相同→怀疑贴图/UV→纯色渲染实验米字仍在=几何实锤→逐顶点距离对比发现 327 个嘴部顶点塌陷成 2 个质心点（194+133）。
+
+**根因**：MMD 模型的张嘴 morph（あ/ん系）在导出模型时不是零值状态存储。管线 `while char.data.shape_keys: shape_key_remove(...)` 删形状键时，Blender 把**非零 morph 状态烘进 basis**——嘴部密集顶点（口腔内部为 morph 准备的重叠顶点群）整片坍缩。**删除前最多 6 顶点/点，删除后 194+133，复现一致**。
+
+**修复**（已固化在 build_retarget.py）：删形状键前快照全部顶点 basis 位置，删完原样写回。验证标准：导出前堆叠诊断 `PREEXPORT_STACK` 各槽 worst 应无 >10 的堆叠点（jin 从 194/133 → 空，uniq 1971→2282）。
+
+**辅助防御**：PMX 导入后对全部顶点加 ±0.02mm 微抖，打破精确同位，防任何 merge-by-distance 类焊接（不可见，无副作用）。
+
+**经验**：MMD 转 RE4R 排查形变问题的正确姿势——先做纯色渲染区分几何 vs 贴图，再做逐顶点位置对比定位腐蚀模式（堆叠=合并/烘焙、偏移=骨骼、错乱=UV）。顶点位置必须在导入后、各处理阶段、导出前全程可对比。
+
+## chain 加载路径：游戏从根级加载，不是 00 子目录（2026-12-03 物理全灭破案）
+
+**症状**：mesh/chain 文件都在位、结构合法、物理却完全不动（头发裙摆全死）。
+
+**根因**：游戏加载 chain 的路径是 `ch\cha0\cha00N_00.chain.53` 和/或 `ch\cha0\cha00N\cha00N_00.chain.53`（根级），**不是** mesh 用的 `cha00N\00\` 子目录！`cha003_20.pfb` 里 chain 引用（UTF-16）即为根级路径佐证。清理"错位文件"时误删根级 chain = 物理全灭；此后往 `00\` 子目录装多少 chain 游戏都看不见。
+
+**对策**：管线部署 chain 时三个候选位置（cha0 根级 / cha00N 根级 / cha00N\00\）全铺，多余路径游戏不引用无害。**调物理先验证加载路径再调参数**——之前所有"限位/胶囊/重力"调试全打在空气上。
+
+## mdf/pfb 引用扫描必须 UTF-16（2026-12-03）
+
+mdf2/pfb 里贴图和 chain 路径是 UTF-16LE 编码，按 ASCII 扫永远为空——曾因扫描结果为空误判贴图"无引用"删掉，游戏启动卡死。清理残留前先 `read_mdf.py` UTF-16 全量扫引用。`_20` 隐藏头槽的 mdf 引用黄昏江湖 face/eye/hair/hair2/drs2 全套贴图，一张都不能删。
+
+## 物理参数：莉莉式胸链与重力（2026-12-03）
+
+- 成品 chain 里胸链限位是 π（等于不限），形状靠弹簧回位+正常重力维持；限位越收链条方向越拧坏。全局重力 -10（莉莉 -9.8），pipeline 原 -15 重 50% 是胸塌元凶之一。
+- 胶囊碰撞格式：4 个一组形状 2（骨段对+半径），莉莉 chain 是格式参考；但** capsule 不是物理不动的嫌疑——加载路径才是**。
+- 莉莉主 chain 没有头发链（只有尾/袖/胸/毛领）——她头发物理在 `_20` 头槽 chain 里；阿哈是全部 41 条都在主 chain（17 头发链血缘=父链爬到 Head/Neck）。
+
+## 对比查看器补充经验（2026-12-03）
+
+- MMD 材质的原理化节点藏在 mmd 节点组内层，外层按 type 也找不到——绕开：外层直接新建 Principled 并联到输出。
+- 原版对照侧也要删/隐藏 睫/目影/目光 壳层（与转换版 DROP 一致），否则强制不透明后壳层变"黑纱蒙脸"，无法对比。
+- 材质→贴图权威映射直接从 PMX 二进制解析（mmd_tools.core.pmx.load），别按材质名猜——56/57 一次接全。
+- 阿哈构建完整调用（五参+道具）：`blender -b --python build_retarget.py -- donor.mesh pmx out.mesh manifest.json rest.png prop.pmx`，存档在 `run\rebuild_v8.py`。donor 用 RE4_Fischl 的 DuskJianghu 副本即可，prop=假面.pmx（手杖刀）。
