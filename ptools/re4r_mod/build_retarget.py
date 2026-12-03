@@ -123,6 +123,18 @@ for o in list(bpy.data.objects):
         c.objects.unlink(o)
     scene_coll.objects.link(o)
     o.hide_set(False)
+#@STAGE 1.1 位置微抖(0.02mm级,肉眼/游戏不可见): 阿哈嘴部327顶点塌陷根因=
+# MMD口腔/morph用大量同位重叠顶点,导出/拆分环节的合并逻辑把它们焊进2个质心点。
+# 微抖打破精确同位,任何merge-by-distance/去重都再也焊不动,位置保持原样。动画不需要.
+import random as _rjitter
+_rjitter.seed(42)
+for _oj in bpy.data.objects:
+    if _oj.type == "MESH" and not _oj.name.startswith("Group_"):
+        for _v in _oj.data.vertices:
+            _v.co.x += _rjitter.uniform(-2e-5, 2e-5)
+            _v.co.y += _rjitter.uniform(-2e-5, 2e-5)
+            _v.co.z += _rjitter.uniform(-2e-5, 2e-5)
+        print("JITTER", _oj.name, len(_oj.data.vertices))
 pmx_arm = max((o for o in bpy.data.objects if o.type == "ARMATURE" and o != arm), key=lambda o: len(o.data.bones))
 if PROP:
     # 可选手持小道具 PMX（如阿哈的假面桿）：原点当握把，贴到左手腕，全部刚绑手骨。
@@ -168,8 +180,15 @@ char = bpy.context.view_layer.objects.active
 char.name = "CHAR"
 char.data = char.data.copy()
 bpy.context.view_layer.objects.active = char
-while char.data.shape_keys:
-    char.shape_key_remove(char.data.shape_keys.key_blocks[0])
+# 阿哈嘴部塌陷根因(2026-12-03实锤): Blender删shape keys会把非零morph状态烘进basis,
+# 嘴部327顶点塌成2个点(米字皱嘴)。先快照basis位置,删完原样写回——MMD基底唇形才是正确几何。
+if char.data.shape_keys:
+    _skpos = [v.co.copy() for v in char.data.vertices]
+    while char.data.shape_keys:
+        char.shape_key_remove(char.data.shape_keys.key_blocks[0])
+    for _vi, _v in enumerate(char.data.vertices):
+        if _vi < len(_skpos):
+            _v.co = _skpos[_vi]
 bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
 
 #@STAGE 1.5 PMX物理骨解析(链分组+Pc命名,权重/骨位沿用原作者设计)
@@ -1203,6 +1222,14 @@ for _o in coll.objects:
 bpy.context.view_layer.objects.active = slots[0]
 bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
+# 导出前堆叠诊断: 每个槽位同位顶点(>3个堆在同一坐标)的数量——对比重导入后的,锁定塌陷发生在导出内还是导出前
+for _o in slots:
+    _seen = {}
+    for _v in _o.data.vertices:
+        _k = (round(_v.co.x, 4), round(_v.co.y, 4), round(_v.co.z, 4))
+        _seen[_k] = _seen.get(_k, 0) + 1
+    _stk = sorted(((k, n) for k, n in _seen.items() if n > 3), key=lambda x: -x[1])[:3]
+    print("PREEXPORT_STACK", _o.name, "verts", len(_o.data.vertices), "uniq", len(_seen), "worst", _stk)
 res = bpy.ops.re_mesh.exportfile(filepath=OUT, targetCollection=coll.name, exportAllLODs=False, useBlenderMaterialName=False)
 print("EXPORT", res, os.path.getsize(OUT) if os.path.isfile(OUT) else 0)
 
