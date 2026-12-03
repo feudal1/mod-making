@@ -1149,6 +1149,26 @@ for o in slots:
 if arm.name not in coll.objects:
     coll.objects.link(arm)
 
+#@STAGE 8.9 阿哈:袖口飘带+浮空月牙饰片整片删除(用户在大对比场景圈定)
+# body网格内权重主要落在袖链Pc23/Pc47与月饰链Pc49上的顶点=双层袖口长飘带+浮空月牙碎片,
+# 渲染核对过红(用户选区)蓝(规则补抓)完全同族,两层飘带都含。链骨保留空转(yifu先例无害)。
+if "RE4_Aha" in OUT:
+    import bmesh as _bm9
+    _body9 = next((o for o in slots if o.name.endswith("__body")), None)
+    if _body9 is not None:
+        _tg9 = {g.index for g in _body9.vertex_groups
+                if g.name.startswith(("Pc23_", "Pc47_", "Pc49_"))}
+        _kv9 = {v.index for v in _body9.data.vertices
+                if sum(g.weight for g in v.groups if g.group in _tg9) >= 0.5}
+        _kf9 = {p.index for p in _body9.data.polygons if len(set(p.vertices) & _kv9) >= 2}
+        print("SLVMOON_KILL verts", len(_kv9), "faces", len(_kf9), "vgs", len(_tg9))
+        if _kf9:
+            bm9 = _bm9.new(); bm9.from_mesh(_body9.data)
+            bm9.faces.ensure_lookup_table()
+            _bm9.ops.delete(bm9, geom=[bm9.faces[i] for i in sorted(_kf9) if i < len(bm9.faces)], context="FACES")
+            _bm9.ops.delete(bm9, geom=[v for v in bm9.verts if not v.link_faces], context="VERTS")
+            bm9.to_mesh(_body9.data); bm9.free()
+
 def ensure_uv2(obj):
     layers = obj.data.uv_layers
     if len(layers) == 0:
