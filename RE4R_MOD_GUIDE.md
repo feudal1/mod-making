@@ -396,3 +396,9 @@ build_retarget.py 现在自动把 PMX 刚体/关节物理转成 RE chain,不用�
 **排查**: 看材质 tex 是否同一个 png + z 范围重叠共面(mat_stats 的 zmin/zmax 紧贴); 用 PIL 检查贴图 mode 是否 RGB(无A)。
 
 **处理**: manifest 里把覆盖壳层(睫/目影/目光/目光2)映射 DROP, 只留白目+虹膜本体。星瞳/特殊瞳孔图案一般画在主脸贴图里, 直接可见。若舍不得睫毛: 需给 ALBD 贴图补 alpha 并指望 shader 支持透明——mdf 不动的前提下不可行, 直接 DROP 最稳。
+
+## Blender 查看器/对照场景三坑 (2026-12-03 阿哈实战)
+
+1. **中文版 Blender 节点名是翻译过的**: `nodes.get("Principled BSDF")` 永远 None——节点叫「原理化 BSDF」。必须按类型找: `next(nd for nd in nodes if nd.type=="BSDF_PRINCIPLED")`。症状: 贴图节点静默不建, 模型全白像没贴图。
+2. **RE 导出器不翻 UV 的 V 方向**: 查看器里贴原图直接用, 别翻 V——翻了采到颠倒区域, 裙子发黑渍、发肤发白。实测翻转前后渲染对比判死。
+3. **Blender 4.2+ 材质不透明**: `surface_render_method` 只有 'DITHERED'/'BLENDED', 没有 'OPAQUE'(设了静默失败)。MMD 材质透明裙摆的正确处理: 断开 Principled 的 Alpha 输入链接 + 值设 1.0 + surface_render_method='DITHERED'。alpha 不处理的话视口里裙子透明。
