@@ -1494,13 +1494,17 @@ def build_slv_chain():
                     cap.radius = 0.085
                     cap.endRadius = 0.06
                     c.ChainCollisionList.append(cap)
-            # Head球不能照抄莉莉中心：阿哈/动漫头实际包围中心相对Head骨约 localY+0.056(向上)、localZ+0.044(向前)。
-            # 阿哈viewer.blend实测头宽0.155/高0.167/前后0.10；r=0.095 加节点半径后形成保守外壳。
+            # Head球不能照抄莉莉中心：阿哈/动漫头实际包围中心相对Head骨约 localY+0.056(向上)；
+            # 2026-12-04 叠加检查后发现 localZ+0.044 太靠前，改 localZ+0.020，球仍盖住前脸但不压到脸前空气。
+            # Spine_0→Spine_2 胸胶囊也按阿哈瘦削胸廓从莉莉 0.12 缩到 0.095。
             for col in c.ChainCollisionList:
                 if col.jointNameHash == hash_wide("Head") and col.chainCollisionShape == 1:
                     col.radius = 0.095
                     col.posY = 0.056
-                    col.posZ = 0.044
+                    col.posZ = 0.020
+                if col.jointNameHash == hash_wide("Spine_0") and col.pairJointNameHash == hash_wide("Spine_2") and col.chainCollisionShape == 2:
+                    col.radius = 0.095
+                    col.endRadius = 0.095
             print("CAPSULES", len(c.ChainCollisionList))
         else:
             print("CAPSULES_SKIP lili chain missing")
