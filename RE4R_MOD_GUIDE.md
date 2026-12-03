@@ -448,6 +448,7 @@ mdf2/pfb 里贴图和 chain 路径是 UTF-16LE 编码，按 ASCII 扫永远为�
 - RE4R `Head` 骨局部轴：`+Y` 向上、`+Z` 向前（阿哈 Blender 实测矩阵）。动漫头不能只抄真人头碰撞球心；阿哈头部包围中心约 `localY+0.056, localZ+0.044`，球半径先按 `0.095` 起步，不能只用莉莉的 `Y+0.07/Z0`。
 - 普通胶囊 `shape=2` 只看 `radius`，`endRadius` 无效；要首末不同半径必须写 `shape=5`（TaperedCapsule）。RE4R 官方 chain v53 有形状 5 实例，不是荒野独占。
 - 调穿模顺序：先修角度限制/朝向 → 确认 `modelCollisionSearch=1`、Quality/stepTime、官方 group/settings attr、合法碰撞旋转 → 按实际头部包络调碰撞体中心/半径 → 再调节点半径/形状 → 最后才考虑 link collision。碰撞体不是越多越好。
+- 碰撞体几何可用 Blender 叠加检查：`ptools/re4r_mod/draw_chain_collisions_blender.py` 读取 `chain_collision_shapes.json`，在 `viewer.blend` 里按骨骼静态位置生成彩色球/胶囊，输出 `run/viewer_chain_collision.blend` 与 `run/chain_collision_preview.png`；`_00` 默认显示，`_20` 放在隐藏集合 `ChainCollision_20`。
 
 ## 对比查看器补充经验（2026-12-03）
 
