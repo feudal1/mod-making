@@ -1314,7 +1314,7 @@ def build_slv_chain():
     pc_set.damping = 0.30; pc_set.minDamping = 0.26
     pc_set.secondDamping = 0.05; pc_set.secondMinDamping = 0.05
     pc_set.hardness = 0.3
-    pc_set.gravityY = -15.0
+    pc_set.gravityY = -10.0   # 莉莉实测-9.8/-10;-15会把胸发全拉塌(2026-12-03对照莉莉pkg chain)
     pc_set.reduceSelfDistanceRate = 0.15
     pc_set.springForce = 0.0
     pc_set.springLimitRate = 0.0; pc_set.springMaxVelocity = 0.0
@@ -1325,8 +1325,7 @@ def build_slv_chain():
     for chn in CHAINS:
         if len(chn["pc"]) < 2:
             continue  # 单骨链无摆动意义,骨头保留在网格里刚随父级
-        if "胸" in chn["key"]:
-            continue  # 胸链不驱动:RE chain无自碰撞托举,驱动即塌陷;骨留绑定姿=挺拔胸型刚随躯干(2026-12-03用户两轮回填)
+
         term = chn["pc"][-1]
         if term in terms:
             continue
@@ -1348,8 +1347,8 @@ def build_slv_chain():
                 lim = _jlim.get(pmxn, 0) * 1.2
                 if lim <= 0.01:
                     lim = 0.1
-                nd.angleLimitRad = min(0.22, max(0.06, lim))
-                nd.gravityCoef = min(nd.gravityCoef, 0.3)   # 胸减重力,防下垂塌陷
+                nd.angleLimitRad = 3.14   # 胸:莉莉实证限位π=不限,形状靠弹簧回位+正常重力维持,限位反而拧坏方向
+                # gravityCoef 保持全额(莉莉Breast链grav=1.0)
             elif any(w in _k for w in ("髪", "髮", "劉海", "袖", "帶", "帯", "背鏈", "月", "領結", "领带", "耳環")):
                 lim = _jlim.get(pmxn, 0) * 3.0
                 if lim <= 0.01:
@@ -1387,6 +1386,27 @@ def build_slv_chain():
             if isinstance(v, float):
                 setattr(st, attr, int(v))
     c.Header.chainGroupCount = len(c.ChainGroupList)
+    #@STAGE 9.6 胶囊碰撞移植(2026-12-03): 莉莉pkg chain有4个手臂胶囊(形状2胶囊,joint→pairJoint骨段+半径)
+    # 全部照搬 + 自造大腿胶囊(裙穿腿用), 半径按她0.932骨架略缩
+    if not c.ChainCollisionList:
+        LILI_CHAIN = r"E:\mod_make\RE4_Lili\pkg\natives\STM\_Chainsaw\Character\ch\cha0\cha000_00.chain.53"
+        if os.path.isfile(LILI_CHAIN):
+            lc = readREChain(LILI_CHAIN)
+            for col in lc.ChainCollisionList:
+                c.ChainCollisionList.append(_copy.deepcopy(col))
+            # 大腿胶囊: 照胶囊模板造 L/R Thigh→Shin, 半径0.085→0.06(她腿细,先保守)
+            if lc.ChainCollisionList:
+                for side in ("L", "R"):
+                    cap = _copy.deepcopy(lc.ChainCollisionList[0])
+                    cap.jointNameHash = hash_wide(f"{side}_Thigh")
+                    cap.pairJointNameHash = hash_wide(f"{side}_Shin")
+                    cap.radius = 0.085
+                    cap.endRadius = 0.06
+                    c.ChainCollisionList.append(cap)
+            print("CAPSULES", len(c.ChainCollisionList))
+        else:
+            print("CAPSULES_SKIP lili chain missing")
+    c.Header.chainModelCollisionCount = len(c.ChainCollisionList)
     out = os.path.join(os.path.dirname(OUT), "cha000_00.chain.53")
     writeREChain(c, out)
     probe = subprocess.run(["tasklist", "/FI", "IMAGENAME eq re4.exe"], capture_output=True, text=True)
