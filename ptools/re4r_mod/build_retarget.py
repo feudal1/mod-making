@@ -1496,11 +1496,17 @@ def build_slv_chain():
                     seq = seq[start_idx:]
         is_hair_chain = pc_hair_set is not None and any(w in chn["key"] for w in ("髪", "髮", "劉海"))
         is_skirt_chain = pc_skirt_set is not None and "裙" in chn["key"]
-        if "RE4_Aha" in OUT and is_hair_chain and root_parent_name.startswith("Pc"):
-            # 阿哈二级发链(Pc08~12/Pc35~37)挂在主长发链节点下；再独立跑 chain
-            # 会和主链双重驱动，发梢碎散。骨 hierarchy 保留，取消二级 chain 后
-            # 分支随主链摆动，保持长发一体感。
-            print("UNIFY_HAIR skip secondary chain", chn["key"], seq[0], "parent", root_parent_name)
+        parent_step = -1
+        if root_parent_name.startswith("Pc") and "_" in root_parent_name:
+            try:
+                parent_step = int(root_parent_name.rsplit("_", 1)[1])
+            except Exception:
+                parent_step = -1
+        if "RE4_Aha" in OUT and is_hair_chain and root_parent_name.startswith("Pc") and parent_step > 4:
+            # 阿哈末端二级发链(Pc08~11/Pc35~36)挂在主长发链下段；再独立跑 chain
+            # 会和主链双重驱动，发梢碎散。挂在 Pc*_04 的较大侧发链(Pc12/Pc37)
+            # 仍保留物理，否则上半面会僵住像断掉。
+            print("UNIFY_HAIR skip tip chain", chn["key"], seq[0], "parent", root_parent_name)
             continue
         ng = _copy.deepcopy(src_grp)
         ng.terminateNodeName = term
