@@ -445,7 +445,7 @@ mdf2/pfb 里贴图和 chain 路径是 UTF-16LE 编码，按 ASCII 扫永远为�
 - **RE4R 官方不变量**：提取的 31 个官方 v53 chain（包括没有碰撞体的）`Header.modelCollisionSearch` 全是 `1`；我们模板链继承成 `0`，会出现“文件被游戏读取、碰撞表也在，但完全不生效”。移植/新建 chain 时必须置 `1`。
 - 官方碰撞链通常是 `calculateMode=3(Quality)`、`calculateStepTime=1.0`；模板链是 `1(Performance)/2.0`。组属性也不要沿用模板的 `33971`：RE4R 官方常见 `33803`，并让 settings 的 `groupDefaultAttr` 带 `32`（内部 chain collision；需要地面时官方也用 `96`）。
 - 碰撞体 `rotOffset` 是四元数，必须是合法旋转；莉莉模板里 12 个碰撞体全是 `(0,0,0,0)`，管线现在统一修成单位旋转 `(0,0,0,1)`。RE4R 官方碰撞体通常就是 identity。
-- RE4R `Head` 骨局部轴：`+Y` 向上、`+Z` 向前（阿哈 Blender 实测矩阵）。动漫头不能只抄真人头碰撞球心；阿哈头部包围中心最初按 `localY+0.056, localZ+0.044`，2026-12-04 Blender 叠加 + 游戏内 ChainViewer 检查后收到 `localY+0.056, localZ+0.010`、半径 `0.110`。
+- RE4R `Head` 骨局部轴：`+Y` 向上、`+Z` 向前（阿哈 Blender 实测矩阵）。动漫头不能只抄真人头碰撞球心；阿哈头部包围中心最初按 `localY+0.056, localZ+0.044`，2026-12-04 Blender 叠加 + 游戏内 ChainViewer 检查后收到 `localY+0.056, localZ+0.010`、半径 `0.150`。
 - 阿哈胸廓/颈部比莉莉瘦，`Spine_0→Spine_2` 胸前胶囊不要沿用莉莉 `radius=0.12`，当前缩到 `0.095`；`Spine_2→Neck_1` 颈胶囊从 `0.07` 缩到 `0.05`。
 - 普通胶囊 `shape=2` 只看 `radius`，`endRadius` 无效；要首末不同半径必须写 `shape=5`（TaperedCapsule）。RE4R 官方 chain v53 有形状 5 实例，不是荒野独占。
 - 调穿模顺序：先修角度限制/朝向 → 确认 `modelCollisionSearch=1`、Quality/stepTime、官方 group/settings attr、合法碰撞旋转 → 按实际头部包络调碰撞体中心/半径 → 再调节点半径/形状 → 最后才考虑 link collision。碰撞体不是越多越好。
