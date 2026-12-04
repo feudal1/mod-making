@@ -1422,6 +1422,7 @@ def build_slv_chain():
         c.ChainSettingsList.append(pc_skirt_set)
     terms = {g.terminateNodeName for g in c.ChainGroupList}
     pc_groups = 0
+    enable_shoulder_phys_trim = False
     for chn in CHAINS:
         if len(chn["pc"]) < 2:
             continue  # 单骨链无摆动意义,骨头保留在网格里刚随父级
@@ -1443,7 +1444,7 @@ def build_slv_chain():
                 head_rooted = True
                 break
             root_parent = root_parent.parent
-        if head_rooted and len(seq) > 3:
+        if enable_shoulder_phys_trim and head_rooted and len(seq) > 3:
             zvals = [(amw @ arm.data.bones[x].head_local).z for x in seq]
             if zvals[0] > 1.45 and zvals[-1] < 1.32:
                 start_idx = next((i for i, z in enumerate(zvals) if z <= 1.32), 0)
