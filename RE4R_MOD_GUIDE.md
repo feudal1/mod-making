@@ -447,6 +447,7 @@ mdf2/pfb 里贴图和 chain 路径是 UTF-16LE 编码，按 ASCII 扫永远为�
 - 碰撞体 `rotOffset` 是四元数，必须是合法旋转；莉莉模板里 12 个碰撞体全是 `(0,0,0,0)`，管线现在统一修成单位旋转 `(0,0,0,1)`。RE4R 官方碰撞体通常就是 identity。
 - RE4R `Head` 骨局部轴：`+Y` 向上、`+Z` 向前（阿哈 Blender 实测矩阵）。动漫头不能只抄真人头碰撞球心；阿哈头部包围中心最初按 `localY+0.056, localZ+0.044`，2026-12-04 Blender 叠加 + 游戏内 ChainViewer 检查后收到 `localY+0.056, localZ+0.010`、半径 `0.150`。
 - 阿哈胸廓/颈部比莉莉瘦，`Spine_0→Spine_2` 胸前胶囊不要沿用莉莉 `radius=0.12`，当前缩到 `0.095`；`Spine_2→Neck_1` 颈胶囊从 `0.07` 缩到 `0.05`。
+- 只放大碰撞体不够：阿哈 `_20` 的 `Hair_*`/`Ahoge` chain node 原来 `collisionRadius=0.0`，节点没有碰撞厚度，头发仍会穿头。2026-12-04 热补丁把这 92 个节点补到 `0.02`（参考官方带碰撞 chain 节点半径）。
 - 普通胶囊 `shape=2` 只看 `radius`，`endRadius` 无效；要首末不同半径必须写 `shape=5`（TaperedCapsule）。RE4R 官方 chain v53 有形状 5 实例，不是荒野独占。
 - 调穿模顺序：先修角度限制/朝向 → 确认 `modelCollisionSearch=1`、Quality/stepTime、官方 group/settings attr、合法碰撞旋转 → 按实际头部包络调碰撞体中心/半径 → 再调节点半径/形状 → 最后才考虑 link collision。碰撞体不是越多越好。
 - 碰撞体几何可用 Blender 叠加检查：`ptools/re4r_mod/draw_chain_collisions_blender.py` 读取 `chain_collision_shapes.json`，在 `viewer.blend` 里按骨骼静态位置生成彩色球/胶囊，输出 `run/viewer_chain_collision.blend` 与 `run/chain_collision_preview.png`；`_00` 默认显示，`_20` 放在隐藏集合 `ChainCollision_20`。
