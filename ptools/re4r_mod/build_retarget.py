@@ -1422,7 +1422,7 @@ def build_slv_chain():
         c.ChainSettingsList.append(pc_skirt_set)
     terms = {g.terminateNodeName for g in c.ChainGroupList}
     pc_groups = 0
-    enable_shoulder_phys_trim = False
+    enable_shoulder_phys_trim = True
     for chn in CHAINS:
         if len(chn["pc"]) < 2:
             continue  # 单骨链无摆动意义,骨头保留在网格里刚随父级
