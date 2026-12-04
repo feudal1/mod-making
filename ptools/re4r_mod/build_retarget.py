@@ -1378,7 +1378,7 @@ def build_slv_chain():
     pc_set.damping = 0.30; pc_set.minDamping = 0.26
     pc_set.secondDamping = 0.05; pc_set.secondMinDamping = 0.05
     pc_set.hardness = 0.3
-    pc_set.gravityY = -10.0   # 莉莉实测-9.8/-10;-15会把胸发全拉塌(2026-12-03对照莉莉pkg chain)
+    pc_set.gravityY = -12.0   # 莉莉实测-9.8/-10；-15会把胸发全拉塌。阿哈 2026-12-04 反馈头发被顶得太高，先用 -12 压低物理形态。
     pc_set.reduceSelfDistanceRate = 0.15
     pc_set.springForce = 0.0
     pc_set.springLimitRate = 0.0; pc_set.springMaxVelocity = 0.0
@@ -1495,12 +1495,12 @@ def build_slv_chain():
                     cap.endRadius = 0.06
                     c.ChainCollisionList.append(cap)
             # Head球不能照抄莉莉中心：阿哈/动漫头实际包围中心相对Head骨约 localY+0.056(向上)；
-            # 2026-12-04 按 Blender 面网格/发根距离重算：localY+0.040,localZ+0.015,r0.082 可盖住 95% 脸部顶点且不把发根中心吞进球里；ChainViewer 球显示偏小，不能按蓝球视觉直接放大。
+            # 2026-12-04 按 Blender 面网格/发根距离重算：localY+0.030,localZ+0.015,r0.082 可盖住 95% 脸部顶点且不把发根中心吞进球里；ChainViewer 球显示偏小，不能按蓝球视觉直接放大。
             # Spine_0→Spine_2 胸胶囊按阿哈瘦削胸廓从莉莉 0.12 缩到 0.095；Spine_2→Neck_1 颈胶囊缩到 0.05。
             for col in c.ChainCollisionList:
                 if col.jointNameHash == hash_wide("Head") and col.chainCollisionShape == 1:
                     col.radius = 0.082
-                    col.posY = 0.040
+                    col.posY = 0.030
                     col.posZ = 0.015
                 if col.jointNameHash == hash_wide("Spine_0") and col.pairJointNameHash == hash_wide("Spine_2") and col.chainCollisionShape == 2:
                     col.radius = 0.095
