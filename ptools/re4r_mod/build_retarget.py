@@ -1495,13 +1495,13 @@ def build_slv_chain():
                     cap.endRadius = 0.06
                     c.ChainCollisionList.append(cap)
             # Head球不能照抄莉莉中心：阿哈/动漫头实际包围中心相对Head骨约 localY+0.056(向上)；
-            # 2026-12-04 游戏内 ChainViewer 检查后从 localZ+0.044/r0.095 收到 localZ+0.010/r0.150，避免盖住脸前空气但能包住动漫头。
+            # 2026-12-04 按 Blender 面网格/发根距离重算：localY+0.040,localZ+0.015,r0.082 可盖住 95% 脸部顶点且不把发根中心吞进球里；ChainViewer 球显示偏小，不能按蓝球视觉直接放大。
             # Spine_0→Spine_2 胸胶囊按阿哈瘦削胸廓从莉莉 0.12 缩到 0.095；Spine_2→Neck_1 颈胶囊缩到 0.05。
             for col in c.ChainCollisionList:
                 if col.jointNameHash == hash_wide("Head") and col.chainCollisionShape == 1:
-                    col.radius = 0.150
-                    col.posY = 0.056
-                    col.posZ = 0.010
+                    col.radius = 0.082
+                    col.posY = 0.040
+                    col.posZ = 0.015
                 if col.jointNameHash == hash_wide("Spine_0") and col.pairJointNameHash == hash_wide("Spine_2") and col.chainCollisionShape == 2:
                     col.radius = 0.095
                     col.endRadius = 0.095
