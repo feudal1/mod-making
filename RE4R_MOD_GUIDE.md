@@ -449,6 +449,7 @@ mdf2/pfb 里贴图和 chain 路径是 UTF-16LE 编码，按 ASCII 扫永远为�
 - 阿哈胸廓/颈部比莉莉瘦，`Spine_0→Spine_2` 胸前胶囊不要沿用莉莉 `radius=0.12`，当前缩到 `0.095`；`Spine_2→Neck_1` 颈胶囊从 `0.07` 缩到 `0.05`。
 - 只放大碰撞体不够：阿哈 `_20` 的 `Hair_*`/`Ahoge` chain node 原来 `collisionRadius=0.0`，节点没有碰撞厚度，头发仍会穿头。2026-12-04 热补丁把这 92 个节点补到 `0.02`（参考官方带碰撞 chain 节点半径）。
 - 阿哈 visible mesh 的毛发权重主要在 `Pc` 骨（Blender 2026-12-04 检查：body 81 个 Pc 组、无 Hair 组），所以实际发型物理是 `_00` 里从 PMX 参数转换来的 `Pc` chain，不是 `_20` 的 RE 原生 `Hair_*`。`Pc` 主 setting 是 id 7；用户反馈头发变形位置太高后，`gravityY` 从 `-10` 调到 `-12`（不要直接 `-15`，之前会把胸发拉塌）。
+- 主长发链 `Pc07_14`/`Pc33_14` 不应从头顶第一节就物理摆动：`Pc*_00` 在头顶 `z≈1.56`，`Pc*_04` 已在肩部 `z≈1.318`。2026-12-04 起这两条 chain 裁掉第一节，只保留 4 个节点，从肩部开始物理；头顶到肩膀这段刚随 Head，避免发根被顶开/头皮露出。构建管线对 Head 子树且末端低于肩的链按 `z<=1.32` 自动裁掉肩部以上节点。
 - 普通胶囊 `shape=2` 只看 `radius`，`endRadius` 无效；要首末不同半径必须写 `shape=5`（TaperedCapsule）。RE4R 官方 chain v53 有形状 5 实例，不是荒野独占。
 - 调穿模顺序：先修角度限制/朝向 → 确认 `modelCollisionSearch=1`、Quality/stepTime、官方 group/settings attr、合法碰撞旋转 → 按实际头部包络调碰撞体中心/半径 → 再调节点半径/形状 → 最后才考虑 link collision。碰撞体不是越多越好。
 - 碰撞体几何可用 Blender 叠加检查：`ptools/re4r_mod/draw_chain_collisions_blender.py` 读取 `chain_collision_shapes.json`，在 `viewer.blend` 里按骨骼静态位置生成彩色球/胶囊，输出 `run/viewer_chain_collision.blend` 与 `run/chain_collision_preview.png`；`_00` 默认显示，`_20` 放在隐藏集合 `ChainCollision_20`。

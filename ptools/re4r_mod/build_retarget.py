@@ -1398,7 +1398,22 @@ def build_slv_chain():
         term = chn["pc"][-1]
         if term in terms:
             continue
-        seq = chn["pc"]
+        seq = list(chn["pc"])
+        root_bone = arm.data.bones.get(seq[0])
+        root_parent = root_bone.parent if root_bone else None
+        head_rooted = False
+        while root_parent:
+            if root_parent.name == "Head":
+                head_rooted = True
+                break
+            root_parent = root_parent.parent
+        if head_rooted and len(seq) > 3:
+            zvals = [(amw @ arm.data.bones[x].head_local).z for x in seq]
+            if zvals[0] > 1.45 and zvals[-1] < 1.32:
+                start_idx = next((i for i, z in enumerate(zvals) if z <= 1.32), 0)
+                if 0 < start_idx <= len(seq) - 2:
+                    print("SHOULDER_PHYS_START", chn["key"], seq[0], "->", seq[start_idx])
+                    seq = seq[start_idx:]
         ng = _copy.deepcopy(src_grp)
         ng.terminateNodeName = term
         ng.terminateNodeNameHash = hash_wide(term)
