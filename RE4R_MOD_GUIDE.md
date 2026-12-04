@@ -346,6 +346,7 @@ build_retarget.py 现在自动把 PMX 刚体/关节物理转成 RE chain,不用�
    mass→gravityCoef(clamp 0.25-1),PMX 关节限位×7→angleLimitRad(clamp 0.18-1.65),
    刚体 size[0]×0.08→collisionRadius。方向四元数=Vector((1,0,0)).rotation_difference(dirp),
    dirp=骨段方向在**父骨** rest 系的表达(不是世界旋转!)。全部进 _00 chain(裙/袖在 Head 子树外,_20 只驱动 Head)。
+   发链不再沿用这套 PMX 近似值：key 含 `髪/髮/劉海` 的 chain 改用独立 hair setting，并移植官方 `Hair_B_end` 的组/节点参数；方向四元数仍按阿哈骨骼重算。
 5. 坑:.groups 元素是 bpy 引用,.add() 会重分配数组使引用失效读出垃圾索引——必须先拷贝成纯 int 再操作。
 6. tex_convert_tool 在 factory-startup 下可能不可用,已 guard,眼珠贴图可离线补转。
 
@@ -443,12 +444,12 @@ mdf2/pfb 里贴图和 chain 路径是 UTF-16LE 编码，按 ASCII 扫永远为�
 - `collisionFilterFlags` 是 **32 位掩码按位与**，不是组号：碰撞体、chain node、link collision 各有 mask，`bitwise AND != 0` 才碰撞；`-1`=全撞、`0`=不撞。RE4R 官方例：`chc002_50_05` 里 Head 球 flag `1`、手臂胶囊 flag `2`、发链节点 flag `3`（=同时吃 1+2）。
 - `_00` 与 `_20` 的碰撞表随各自 chain 文件走。我们 PMX 管线把发/裙/袖链全部放进 `_00` 后，`_20` 里的 Head 碰撞球**保护不到 `_00` 发链**；`build_retarget.py` 现在会把莉莉 `_20` 的 Head 球 + Spine/Shoulder/Hip 躯干胶囊复制进 `_00`，大腿跳过改用自造锥形胶囊。
 - **RE4R 官方不变量**：提取的 31 个官方 v53 chain（包括没有碰撞体的）`Header.modelCollisionSearch` 全是 `1`；我们模板链继承成 `0`，会出现“文件被游戏读取、碰撞表也在，但完全不生效”。移植/新建 chain 时必须置 `1`。
-- 官方碰撞链通常是 `calculateMode=3(Quality)`、`calculateStepTime=1.0`；模板链是 `1(Performance)/2.0`。组属性也不要沿用模板的 `33971`：RE4R 官方常见 `33803`，并让 settings 的 `groupDefaultAttr` 带 `32`（内部 chain collision；需要地面时官方也用 `96`）。
+- 官方碰撞链通常是 `calculateMode=3(Quality)`、`calculateStepTime=1.0`；模板链是 `1(Performance)/2.0`。组属性按链类型区分，不能全局强压：RE4R 官方发链组是 `attrFlags=33971`、`endRotConstMax=12.5`，而不少布料/碰撞链是 `33803`；非发链 settings 可让 `groupDefaultAttr` 带 `32`，官方发链 setting 本身仍是 `0`。
 - 碰撞体 `rotOffset` 是四元数，必须是合法旋转；莉莉模板里 12 个碰撞体全是 `(0,0,0,0)`，管线现在统一修成单位旋转 `(0,0,0,1)`。RE4R 官方碰撞体通常就是 identity。
 - RE4R `Head` 骨局部轴：`+Y` 向上、`+Z` 向前（阿哈 Blender 实测矩阵）。动漫头不能只抄真人头碰撞球心；2026-12-04 按面网格/发根距离重算为 `localY+0.030, localZ+0.015`、半径 `0.082`（盖 95% 脸部顶点但不吞发根中心）。ChainViewer 的球显示偏小，不能按蓝球视觉直接放大；`r=0.15` 会吞下大量发根，把发根顶离头皮。
 - 阿哈胸廓/颈部比莉莉瘦，`Spine_0→Spine_2` 胸前胶囊不要沿用莉莉 `radius=0.12`，当前缩到 `0.095`；`Spine_2→Neck_1` 颈胶囊从 `0.07` 缩到 `0.05`。
-- 只放大碰撞体不够：阿哈 `_20` 的 `Hair_*`/`Ahoge` chain node 原来 `collisionRadius=0.0`，节点没有碰撞厚度，头发仍会穿头。2026-12-04 热补丁把这 92 个节点补到 `0.02`（参考官方带碰撞 chain 节点半径）。
-- 阿哈 visible mesh 的毛发权重主要在 `Pc` 骨（Blender 2026-12-04 检查：body 81 个 Pc 组、无 Hair 组），所以实际发型物理是 `_00` 里从 PMX 参数转换来的 `Pc` chain，不是 `_20` 的 RE 原生 `Hair_*`。`Pc` 主 setting 是 id 7；用户反馈头发变形位置太高后，`gravityY` 从 `-10` 调到 `-12`（不要直接 `-15`，之前会把胸发拉塌）。
+- `_20` 的 `Hair_*`/`Ahoge` chain node 官方本来就是 `collisionRadius=0.0`；阿哈 visible mesh 不吃这些骨，2026-12-04 曾补到 `0.02` 但方向错误，已改回 `0.0`，避免不可见原始发链参与/干扰碰撞。
+- 阿哈 visible mesh 的毛发权重主要在 `Pc` 骨（Blender 2026-12-04 检查：body 81 个 Pc 组、无 Hair 组），所以实际发型物理是 `_00` 里的 `Pc` chain。2026-12-04 起不再只调 PMX 转换参数，而是把官方 `Hair_B_end` 结构移植到 15 条头发 `Pc` 链：独立 hair setting（当前热补丁 id 9，`gravityY=-15`、`springForce=0.01`、`hardness≈0.302`、`groupDefaultAttr=0`）、组 `attrFlags=33971`、`endRotConstMax=12.5`、节点 `gravityCoef/windCoef=1`、`collisionRadius=0`、`collisionFilterFlags=4`、`angleMode=1`、角度限制按节点 `15°/30°/45°/60°+` 递增。非头发 `Pc` 链仍用原 setting id 7（`gravityY=-12`），避免裙摆/袖子被发链参数拖塌。
 - 主长发链 `Pc07_14`/`Pc33_14` 不应从头顶第一节就物理摆动：`Pc*_00` 在头顶 `z≈1.56`，`Pc*_04` 已在肩部 `z≈1.318`。2026-12-04 起这两条 chain 裁掉第一节，只保留 4 个节点，从肩部开始物理；头顶到肩膀这段刚随 Head，避免发根被顶开/头皮露出。构建管线对 Head 子树且末端低于肩的链按 `z<=1.32` 自动裁掉肩部以上节点。
 - 普通胶囊 `shape=2` 只看 `radius`，`endRadius` 无效；要首末不同半径必须写 `shape=5`（TaperedCapsule）。RE4R 官方 chain v53 有形状 5 实例，不是荒野独占。
 - 调穿模顺序：先修角度限制/朝向 → 确认 `modelCollisionSearch=1`、Quality/stepTime、官方 group/settings attr、合法碰撞旋转 → 按实际头部包络调碰撞体中心/半径 → 再调节点半径/形状 → 最后才考虑 link collision。碰撞体不是越多越好。

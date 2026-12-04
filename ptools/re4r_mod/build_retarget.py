@@ -1372,18 +1372,36 @@ def build_slv_chain():
     # Pc物理链:terminate=末骨,nodeCount=链长;mass→gravityCoef,PMX关节限位×7→angleLimitRad,
     # 方向四元数按指南公式:骨段方向表达在父骨rest系,+X为基准(fix_quats验证版)
     amw = arm.matrix_world
+    LILI20_FOR_HAIR = r"E:\mod_make\RE4_Lili\pkg\natives\STM\_Chainsaw\Character\ch\cha0\cha000_20.chain.53"
+    native_hair_grp = None
+    native_hair_set = None
+    if os.path.isfile(LILI20_FOR_HAIR):
+        hc20 = readREChain(LILI20_FOR_HAIR)
+        native_hair_grp = next((g for g in hc20.ChainGroupList if g.terminateNodeName == "Hair_B_end"), None)
+        if native_hair_grp is not None:
+            native_hair_set = next((s for s in hc20.ChainSettingsList if s.id == native_hair_grp.settingID), None)
     src_set = next((s for s in c.ChainSettingsList if s.id == src_grp.settingID), c.ChainSettingsList[0])
     pc_set = _copy.deepcopy(src_set)
     pc_set.id = max(s.id for s in c.ChainSettingsList) + 1
     pc_set.damping = 0.30; pc_set.minDamping = 0.26
     pc_set.secondDamping = 0.05; pc_set.secondMinDamping = 0.05
     pc_set.hardness = 0.3
-    pc_set.gravityY = -12.0   # 莉莉实测-9.8/-10；-15会把胸发全拉塌。阿哈 2026-12-04 反馈头发被顶得太高，先用 -12 压低物理形态。
+    pc_set.gravityY = -12.0   # 非头发 Pc 共用 setting；头发另用官方 Hair 参数的独立 setting(-15)，不要把裙摆/袖子也拉成 -15。
     pc_set.reduceSelfDistanceRate = 0.15
     pc_set.springForce = 0.0
     pc_set.springLimitRate = 0.0; pc_set.springMaxVelocity = 0.0
     pc_set.windEffectCoef = 0.05; pc_set.envWindEffectCoef = 0.10
     c.ChainSettingsList.append(pc_set)
+    pc_hair_set = None
+    if native_hair_set is not None:
+        pc_hair_set = _copy.deepcopy(pc_set)
+        pc_hair_set.id = max(s.id for s in c.ChainSettingsList) + 1
+        for _sk, _sv in native_hair_set.__dict__.items():
+            if _sk in ("id", "jointList", "padding", "padding2") or isinstance(_sv, list):
+                continue
+            if hasattr(pc_hair_set, _sk):
+                setattr(pc_hair_set, _sk, _sv)
+        c.ChainSettingsList.append(pc_hair_set)
     terms = {g.terminateNodeName for g in c.ChainGroupList}
     pc_groups = 0
     for chn in CHAINS:
@@ -1414,11 +1432,16 @@ def build_slv_chain():
                 if 0 < start_idx <= len(seq) - 2:
                     print("SHOULDER_PHYS_START", chn["key"], seq[0], "->", seq[start_idx])
                     seq = seq[start_idx:]
+        is_hair_chain = pc_hair_set is not None and any(w in chn["key"] for w in ("髪", "髮", "劉海"))
         ng = _copy.deepcopy(src_grp)
         ng.terminateNodeName = term
         ng.terminateNodeNameHash = hash_wide(term)
         ng.nodeCount = len(seq)
-        ng.settingID = pc_set.id
+        ng.settingID = pc_hair_set.id if is_hair_chain else pc_set.id
+        if is_hair_chain:
+            ng.attrFlags = native_hair_grp.attrFlags
+            ng.endRotConstMax = native_hair_grp.endRotConstMax
+            ng.collisionFilterFlags = native_hair_grp.collisionFilterFlags
         ng.windID = 0
         ng.nodeList = []
         for i, pcn in enumerate(seq):
@@ -1447,6 +1470,20 @@ def build_slv_chain():
             nd.collisionFilterFlags = 2
             nd.angleLimitRestitution = 0.0
             nd.windCoef = 1.0
+            if is_hair_chain:
+                hn = native_hair_grp.nodeList[min(i, len(native_hair_grp.nodeList) - 1)]
+                nd.gravityCoef = 1.0
+                nd.windCoef = 1.0
+                nd.collisionRadius = 0.0
+                nd.collisionFilterFlags = hn.collisionFilterFlags
+                nd.collisionShape = hn.collisionShape
+                nd.angleMode = hn.angleMode
+                nd.attachType = hn.attachType
+                nd.rotationType = hn.rotationType
+                nd.angleLimitRad = (0.2617993878, 0.5235987756, 0.7853981634, 1.0471975512)[min(i, 3)]
+                nd.angleLimitDistance = hn.angleLimitDistance
+                nd.angleLimitRestitution = hn.angleLimitRestitution
+                nd.angleLimitRestituteStopSpeed = hn.angleLimitRestituteStopSpeed
             sb = arm.data.bones[pcn]
             if i < len(seq) - 1:
                 nb = arm.data.bones[seq[i + 1]]
@@ -1534,9 +1571,11 @@ def build_slv_chain():
         c.Header.calculateMode = 3
         c.Header.calculateStepTime = 1.0
         for st in c.ChainSettingsList:
-            if st.groupDefaultAttr == 0:
+            if st.groupDefaultAttr == 0 and (pc_hair_set is None or st.id != pc_hair_set.id):
                 st.groupDefaultAttr = 32
         for grp in c.ChainGroupList:
+            if pc_hair_set is not None and grp.settingID == pc_hair_set.id:
+                continue
             grp.attrFlags = 33803
         for col in c.ChainCollisionList:
             # 碰撞体旋转偏移必须是合法四元数；莉莉模板是(0,0,0,0)，这里统一改成单位旋转。
