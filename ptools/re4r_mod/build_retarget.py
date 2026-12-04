@@ -308,7 +308,29 @@ for ch in CHAINS:
                 _drop_to[_pmxn] = ch["pmx"][_near]
         ch["pmx"] = [ch["pmx"][i] for i in _idxs]
         ch["pc"] = [ch["pc"][i] for i in _idxs]
+ALL_CHAINS = list(CHAINS)
 CHAINS = [ch for ch in CHAINS if not ch.get("dropped")]
+
+def _pmx_bone_pos(_pmxn):
+    _bl = _p2b.get(_pmxn)
+    _b = pmx_arm.data.bones.get(_bl) if _bl else None
+    return (pmx_arm.matrix_world @ _b.head_local) if _b else None
+
+_side_targets = []
+for ch in CHAINS:
+    if ch["key"] in ("右後髪1", "右後髪6", "左後髪1", "左後髪6"):
+        for _pmxn in ch["pmx"]:
+            _pos = _pmx_bone_pos(_pmxn)
+            if _pos is not None:
+                _side_targets.append((ch["key"][0], _pmxn, _pos))
+for ch in ALL_CHAINS:
+    if ch["key"] not in ("右後髪7", "右後髪8", "左後髪7", "左後髪8"):
+        continue
+    _candidates = [x for x in _side_targets if x[0] == ch["key"][0]]
+    for _pmxn in ch["pmx"]:
+        _pos = _pmx_bone_pos(_pmxn)
+        if _pos is not None and _candidates:
+            _drop_to[_pmxn] = min(_candidates, key=lambda x: (x[2] - _pos).length)[1]
 # 级联解析:被裁骨的映射目标本身也可能被抽稀(裙列→幸存列的被裁行),沿链追到最终幸存骨
 _survset = set()
 for ch in CHAINS:
