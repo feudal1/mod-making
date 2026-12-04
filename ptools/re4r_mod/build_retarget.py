@@ -1480,6 +1480,7 @@ def build_slv_chain():
         seq = list(chn["pc"])
         root_bone = arm.data.bones.get(seq[0])
         root_parent = root_bone.parent if root_bone else None
+        root_parent_name = root_parent.name if root_parent else ""
         head_rooted = False
         while root_parent:
             if root_parent.name == "Head":
@@ -1495,6 +1496,12 @@ def build_slv_chain():
                     seq = seq[start_idx:]
         is_hair_chain = pc_hair_set is not None and any(w in chn["key"] for w in ("髪", "髮", "劉海"))
         is_skirt_chain = pc_skirt_set is not None and "裙" in chn["key"]
+        if "RE4_Aha" in OUT and is_hair_chain and root_parent_name.startswith("Pc"):
+            # 阿哈二级发链(Pc08~12/Pc35~37)挂在主长发链节点下；再独立跑 chain
+            # 会和主链双重驱动，发梢碎散。骨 hierarchy 保留，取消二级 chain 后
+            # 分支随主链摆动，保持长发一体感。
+            print("UNIFY_HAIR skip secondary chain", chn["key"], seq[0], "parent", root_parent_name)
+            continue
         ng = _copy.deepcopy(src_grp)
         ng.terminateNodeName = term
         ng.terminateNodeNameHash = hash_wide(term)
