@@ -495,7 +495,7 @@ mdf2/pfb 里贴图和 chain 路径是 UTF-16LE 编码，按 ASCII 扫永远为�
 
 **阿哈应用**: 
 un\fix_breast_chain.py后处理补丁(改既有chain文件,不用重建网格),
-un\deploy_breast.py部署13位置。管线RIGID_CHEST跳过逻辑待移除并改用本参数生成(下次重建时做)。
+un\deploy_breast.py部署13位置。管线RIGID_CHEST跳过逻辑已于2026-12-04移除并改用本参数生成(见文末收官节)。
 
 **教训**: chain文件写出失败会留下半截损坏文件覆盖源文件——永远先写临时文件+回读验证再替换正本(本次out正本被 corrupt 后从gamebak恢复)。
 
@@ -510,3 +510,13 @@ un\deploy_breast.py部署13位置。管线RIGID_CHEST跳过逻辑待移除并改
 **正解**: Pc21_02/Pc46_02(3节点链)才是胸部的真驱动。把提弗洛斯参数(angleMode=1,rad=1.309,springForce=0.1,damping=0.12,方向四元数R=(0,-0.8016,-0.0073,0.5979)/L=(0,-0.6162,-0.0056,0.7876),独立settings id)套到这两条链上即乳摇成功。
 
 **通用教训**: 调物理前先解剖权重——物理骨上到底有没有目标部位的皮肤顶点。MMD转RE权重重映射时胸骨权重会被并到邻近物理链,rest pose无法察觉,必须数顶点权重分布。
+
+## 胸/裙收官(2026-12-04 第二轮): 胸链进管线,裙解剖确认无病
+
+- **胸链已进管线**:uild_retarget.py 移除 RIGID_CHEST 跳过,胸链(右胸/左胸→Pc21/Pc46,3节点)用独立 pc_chest_set(id 重建后 10)生成:springForce=0.1、damping/minDamping=0.12、secondDamping=0.08、hardness=0.2、gravityY=-9.8、reduceSelfDistanceRate=0.3、settingsAttrFlags=1、groupDefaultAttr=16。节点 angleMode=1、angleLimitRad=1.309、collisionRadius=0.01、collisionShape=0、collisionFilterFlags=-1、gravityCoef=1。组 attrFlags=33971、endRotConstMax=12.5——注意管线尾部有统一刷 attrFlags=33803 的逻辑,胸链必须和发链一样豁免(提弗洛斯实测组就是 33971)。
+- **胸锥方向四元数必须按侧照抄提弗洛斯**(R=(-1.59e-08,-0.8016,-0.0073,0.5979)/L=(1.07e-08,-0.6162,-0.0056,0.7876)),不能走程序化骨段方向——程序化方向会把胸拧坏。所有节点同方向。
+- **裙摆解剖结论(无需修)**:dress2 7487 顶点 100% 由 Pc61/65/67/69/72/75 裙链主导,低摆区(z<1.05)无刚性骨残留;star 饰链 Pc25/48 也有物理。裙不是每个部位都有病,但权重解剖之前不知道。
+- **权重解剖通用脚本**:
+un/analyze_mesh_weights.py(Blender 批量,按子网格统计主导骨分布+胸区/低摆区刚性计数),rest pose 下隐形的错配只有数顶点才能发现。
+- 物理骨上有没有皮肤,一张分布表定生死:本次胸区(z1.15-1.45)实测 Pc21_02 159+Pc46_02 149 个主导顶点,chest_R/L 依旧为 0——和旧解剖一致,胸链参数必须用在这两条 Pc 链上。
+

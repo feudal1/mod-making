@@ -1484,17 +1484,44 @@ def build_slv_chain():
             if hasattr(pc_skirt_set, _sk):
                 setattr(pc_skirt_set, _sk, _sv)
         c.ChainSettingsList.append(pc_skirt_set)
+    # 胸链专用 setting：照抄提弗洛斯(cha200)实测乳摇有效的 SET4。
+    # 核心机理是 springForce=0.1 弱弹簧回位与重力下垂形成对抗平衡，外加 75° 锥限位；
+    # 独立 id，不要和发/裙共用(setting 弹簧会硬化头发)。
+    pc_chest_set = _copy.deepcopy(pc_set)
+    pc_chest_set.id = max(s.id for s in c.ChainSettingsList) + 1
+    pc_chest_set.damping = 0.12; pc_chest_set.minDamping = 0.12
+    pc_chest_set.secondDamping = 0.08; pc_chest_set.secondMinDamping = 0.08
+    pc_chest_set.dampingPow = 1.0; pc_chest_set.secondDampingPow = 1.0
+    pc_chest_set.hardness = 0.2
+    pc_chest_set.gravityX = 0.0; pc_chest_set.gravityY = -9.8; pc_chest_set.gravityZ = 0.0
+    pc_chest_set.springForce = 0.1
+    pc_chest_set.springLimitRate = 0.0; pc_chest_set.springMaxVelocity = 0.0
+    pc_chest_set.reduceSelfDistanceRate = 0.3
+    pc_chest_set.angleLimitInteractionRatio = 0.3
+    pc_chest_set.stretchInteractionRatio = 0.3
+    pc_chest_set.coefOfElasticity = 0.0
+    pc_chest_set.motionForce = 0.0
+    pc_chest_set.windEffectCoef = 0.0; pc_chest_set.envWindEffectCoef = 0.1
+    if hasattr(pc_chest_set, "settingsAttrFlags"):
+        pc_chest_set.settingsAttrFlags = 1
+    if hasattr(pc_chest_set, "groupDefaultAttr"):
+        pc_chest_set.groupDefaultAttr = 16
+    c.ChainSettingsList.append(pc_chest_set)
+    # 提弗洛斯胸链限位锥方向四元数(x,y,z,w)，按侧套用；胸是斜向下外的锥，
+    # 程序按骨段方向算出的限位锥会把胸拧坏，必须用实测值。
+    CHEST_DIRQ = {
+        "R": (-1.5904728e-08, -0.8015550375, -0.0073104175, 0.5978763103),
+        "L": (1.0732418e-08, -0.6161811352, -0.0056205504, 0.7875844240),
+    }
     terms = {g.terminateNodeName for g in c.ChainGroupList}
     pc_groups = 0
     enable_shoulder_phys_trim = False  # 用户确认 5 节整条发链形态正常；分离根因是 Neck_1/Head 蒙皮，不再裁根节
     for chn in CHAINS:
         if len(chn["pc"]) < 2:
             continue  # 单骨链无摆动意义,骨头保留在网格里刚随父级
-        if "胸" in chn["key"]:
-            # 胸链刚性化(2026-12-03): 莉莉式π限位+弹簧回位在自造链上仍塌——RE chain无PMX刚体托举,
-            # 链驱动注定下垂。不生成链=胸骨停留绑定姿势=原版挺拔胸型,刚随脊柱。用户确认不要胸物理。
-            print("RIGID_CHEST skip chain", chn["key"], len(chn["pc"]))
-            continue
+        # 胸链不再刚性化(2026-12-04 终案): 塌陷根因不是 RE chain 托不住,而是权重解剖发现
+        # 胸皮肤大半在 Pc21/Pc46 链骨上、chest_R/L 胸骨上一个顶点都没有——之前调错对象。
+        # 提弗洛斯参数(独立 setting + 75°锥 + springForce=0.1)套到这两条链上即乳摇成功。
 
         term = chn["pc"][-1]
         if term in terms:
@@ -1518,6 +1545,7 @@ def build_slv_chain():
                     seq = seq[start_idx:]
         is_hair_chain = pc_hair_set is not None and any(w in chn["key"] for w in ("髪", "髮", "劉海"))
         is_skirt_chain = pc_skirt_set is not None and "裙" in chn["key"]
+        is_chest_chain = "胸" in chn["key"]
         parent_step = -1
         if root_parent_name.startswith("Pc") and "_" in root_parent_name:
             try:
@@ -1534,7 +1562,7 @@ def build_slv_chain():
         ng.terminateNodeName = term
         ng.terminateNodeNameHash = hash_wide(term)
         ng.nodeCount = len(seq)
-        ng.settingID = pc_hair_set.id if is_hair_chain else (pc_skirt_set.id if is_skirt_chain else pc_set.id)
+        ng.settingID = pc_hair_set.id if is_hair_chain else (pc_skirt_set.id if is_skirt_chain else (pc_chest_set.id if is_chest_chain else pc_set.id))
         if is_hair_chain:
             ng.attrFlags = native_hair_grp.attrFlags
             ng.endRotConstMax = native_hair_grp.endRotConstMax
@@ -1543,6 +1571,10 @@ def build_slv_chain():
             ng.attrFlags = native_skirt_grp.attrFlags
             ng.endRotConstMax = native_skirt_grp.endRotConstMax
             ng.collisionFilterFlags = native_skirt_grp.collisionFilterFlags
+        elif is_chest_chain:
+            ng.attrFlags = 33971   # 提弗洛斯 breast 组实测值
+            ng.endRotConstMax = 12.5
+            ng.collisionFilterFlags = 0
         ng.windID = 0
         ng.nodeList = []
         for i, pcn in enumerate(seq):
@@ -1599,18 +1631,38 @@ def build_slv_chain():
                 nd.angleLimitDistance = sn.angleLimitDistance
                 nd.angleLimitRestitution = sn.angleLimitRestitution
                 nd.angleLimitRestituteStopSpeed = sn.angleLimitRestituteStopSpeed
+            elif is_chest_chain:
+                # 提弗洛斯 breast 节点实测值：75°锥限位+弱弹簧回位才有"摇"。
+                nd.gravityCoef = 1.0
+                nd.windCoef = 1.0
+                nd.collisionRadius = 0.01
+                nd.collisionShape = 0
+                nd.collisionFilterFlags = -1
+                nd.angleMode = 1
+                nd.attachType = 0
+                nd.rotationType = 0
+                nd.angleLimitRad = 1.3089969158172607
+                nd.angleLimitDistance = 0.0
+                nd.angleLimitRestitution = 0.0
+                nd.angleLimitRestituteStopSpeed = 0.1
             sb = arm.data.bones[pcn]
-            if i < len(seq) - 1:
-                nb = arm.data.bones[seq[i + 1]]
-                dirw = ((amw @ nb.head_local) - (amw @ sb.head_local)).normalized()
+            if is_chest_chain:
+                # 胸锥方向必须用提弗洛斯实测四元数；按骨段程序化计算会把胸拧坏。
+                _cdq = CHEST_DIRQ["R" if "右" in chn["key"] else "L"]
+                nd.angleLimitDirectionX = _cdq[0]; nd.angleLimitDirectionY = _cdq[1]
+                nd.angleLimitDirectionZ = _cdq[2]; nd.angleLimitDirectionW = _cdq[3]
             else:
-                pb = arm.data.bones[seq[i - 1]]
-                dirw = ((amw @ sb.head_local) - (amw @ pb.head_local)).normalized()
-            pr = (amw @ sb.parent.matrix_local).to_quaternion() if sb.parent else Quaternion()
-            dirp = (pr.inverted() @ dirw).normalized()
-            q = Vector((1, 0, 0)).rotation_difference(dirp)
-            nd.angleLimitDirectionX = q.x; nd.angleLimitDirectionY = q.y
-            nd.angleLimitDirectionZ = q.z; nd.angleLimitDirectionW = q.w
+                if i < len(seq) - 1:
+                    nb = arm.data.bones[seq[i + 1]]
+                    dirw = ((amw @ nb.head_local) - (amw @ sb.head_local)).normalized()
+                else:
+                    pb = arm.data.bones[seq[i - 1]]
+                    dirw = ((amw @ sb.head_local) - (amw @ pb.head_local)).normalized()
+                pr = (amw @ sb.parent.matrix_local).to_quaternion() if sb.parent else Quaternion()
+                dirp = (pr.inverted() @ dirw).normalized()
+                q = Vector((1, 0, 0)).rotation_difference(dirp)
+                nd.angleLimitDirectionX = q.x; nd.angleLimitDirectionY = q.y
+                nd.angleLimitDirectionZ = q.z; nd.angleLimitDirectionW = q.w
             ng.nodeList.append(nd)
         c.ChainGroupList.append(ng)
         pc_groups += 1
@@ -1691,6 +1743,8 @@ def build_slv_chain():
         for grp in c.ChainGroupList:
             if pc_hair_set is not None and grp.settingID == pc_hair_set.id:
                 continue
+            if grp.settingID == pc_chest_set.id:
+                continue  # 提弗洛斯实测乳摇 breast 组就是 33971，不要被统一成 33803
             grp.attrFlags = 33803
         for col in c.ChainCollisionList:
             # 碰撞体旋转偏移必须是合法四元数；莉莉模板是(0,0,0,0)，这里统一改成单位旋转。
