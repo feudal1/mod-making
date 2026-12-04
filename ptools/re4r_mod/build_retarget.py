@@ -1380,6 +1380,14 @@ def build_slv_chain():
         native_hair_grp = next((g for g in hc20.ChainGroupList if g.terminateNodeName == "Hair_B_end"), None)
         if native_hair_grp is not None:
             native_hair_set = next((s for s in hc20.ChainSettingsList if s.id == native_hair_grp.settingID), None)
+    NATIVE_SKIRT_CHAIN = r"E:\mod_make\RE4_Fischl\extract\RE4_EXTRACT\re_chunk_000\natives\STM\_Chainsaw\Character\ch\chc0\chc001\30\00\chc001_30_00.chain.53"
+    native_skirt_grp = None
+    native_skirt_set = None
+    if os.path.isfile(NATIVE_SKIRT_CHAIN):
+        sc = readREChain(NATIVE_SKIRT_CHAIN)
+        native_skirt_grp = next((g for g in sc.ChainGroupList if g.terminateNodeName == "Skirt02_chain00_end"), None)
+        if native_skirt_grp is not None:
+            native_skirt_set = next((s for s in sc.ChainSettingsList if s.id == native_skirt_grp.settingID), None)
     src_set = next((s for s in c.ChainSettingsList if s.id == src_grp.settingID), c.ChainSettingsList[0])
     pc_set = _copy.deepcopy(src_set)
     pc_set.id = max(s.id for s in c.ChainSettingsList) + 1
@@ -1402,6 +1410,16 @@ def build_slv_chain():
             if hasattr(pc_hair_set, _sk):
                 setattr(pc_hair_set, _sk, _sv)
         c.ChainSettingsList.append(pc_hair_set)
+    pc_skirt_set = None
+    if native_skirt_set is not None:
+        pc_skirt_set = _copy.deepcopy(pc_set)
+        pc_skirt_set.id = max(s.id for s in c.ChainSettingsList) + 1
+        for _sk, _sv in native_skirt_set.__dict__.items():
+            if _sk in ("id", "jointList", "padding", "padding2") or isinstance(_sv, list):
+                continue
+            if hasattr(pc_skirt_set, _sk):
+                setattr(pc_skirt_set, _sk, _sv)
+        c.ChainSettingsList.append(pc_skirt_set)
     terms = {g.terminateNodeName for g in c.ChainGroupList}
     pc_groups = 0
     for chn in CHAINS:
@@ -1433,15 +1451,20 @@ def build_slv_chain():
                     print("SHOULDER_PHYS_START", chn["key"], seq[0], "->", seq[start_idx])
                     seq = seq[start_idx:]
         is_hair_chain = pc_hair_set is not None and any(w in chn["key"] for w in ("髪", "髮", "劉海"))
+        is_skirt_chain = pc_skirt_set is not None and "裙" in chn["key"]
         ng = _copy.deepcopy(src_grp)
         ng.terminateNodeName = term
         ng.terminateNodeNameHash = hash_wide(term)
         ng.nodeCount = len(seq)
-        ng.settingID = pc_hair_set.id if is_hair_chain else pc_set.id
+        ng.settingID = pc_hair_set.id if is_hair_chain else (pc_skirt_set.id if is_skirt_chain else pc_set.id)
         if is_hair_chain:
             ng.attrFlags = native_hair_grp.attrFlags
             ng.endRotConstMax = native_hair_grp.endRotConstMax
             ng.collisionFilterFlags = native_hair_grp.collisionFilterFlags
+        elif is_skirt_chain:
+            ng.attrFlags = native_skirt_grp.attrFlags
+            ng.endRotConstMax = native_skirt_grp.endRotConstMax
+            ng.collisionFilterFlags = native_skirt_grp.collisionFilterFlags
         ng.windID = 0
         ng.nodeList = []
         for i, pcn in enumerate(seq):
@@ -1484,6 +1507,20 @@ def build_slv_chain():
                 nd.angleLimitDistance = hn.angleLimitDistance
                 nd.angleLimitRestitution = hn.angleLimitRestitution
                 nd.angleLimitRestituteStopSpeed = hn.angleLimitRestituteStopSpeed
+            elif is_skirt_chain:
+                sn = native_skirt_grp.nodeList[min(i, len(native_skirt_grp.nodeList) - 1)]
+                nd.gravityCoef = sn.gravityCoef
+                nd.windCoef = sn.windCoef
+                nd.collisionRadius = sn.collisionRadius
+                nd.collisionFilterFlags = sn.collisionFilterFlags
+                nd.collisionShape = sn.collisionShape
+                nd.angleMode = sn.angleMode
+                nd.attachType = sn.attachType
+                nd.rotationType = sn.rotationType
+                nd.angleLimitRad = sn.angleLimitRad
+                nd.angleLimitDistance = sn.angleLimitDistance
+                nd.angleLimitRestitution = sn.angleLimitRestitution
+                nd.angleLimitRestituteStopSpeed = sn.angleLimitRestituteStopSpeed
             sb = arm.data.bones[pcn]
             if i < len(seq) - 1:
                 nb = arm.data.bones[seq[i + 1]]
