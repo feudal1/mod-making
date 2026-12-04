@@ -104,6 +104,10 @@ ALBD、EMI 格式字节 `0x63`（BC7_UNORM_SRGB）。NRRC 是 `0x62`（BC7_UNORM
 - 头部蒙皮分两骨：游戏转头/视线动画驱动 **Head**，Neck_1 只管颈部姿态。
   脸/眼必须绑 Head，头巾头饰按高度切（z>1.44→Head、1.40~1.44 半混），颈皮留
   Neck_1——全绑 Neck_1 会"头发动了脸不动"（v6 修复，build_retarget 已固化）。
+  阿哈 2026-12-04 又踩到反向版本：PMX「頭」重定向落 Neck_1，`hei` 发帽/发根大量
+  Neck_1，脸(`jin`)已经纯 Head，低头时变成“脸下去了头发还在原位”。因此 `hei` mesh
+  不应残留 Neck_1：高位发根/发帽转 Head，低位长发上误混的 Neck_1 转主导 Pc 链；
+  `body` 只按头高区(z>1.44 全转、1.40~1.44 半混)转 Head，颈皮仍留 Neck_1。
 - 头巾/面纱类布料别留在 `_00`：物理发会穿透它。把 dress2 Alpha tile 里
   连通且 z>1.4 的布片抽进 `_20`：z>1.40 头骨覆盖区绑 Head（跟头转），
   其余绑最近发链（离链 >10cm 的下摆绑 Spine），`_00` 同布片删除；
@@ -450,9 +454,9 @@ mdf2/pfb 里贴图和 chain 路径是 UTF-16LE 编码，按 ASCII 扫永远为�
 - RE4R `Head` 骨局部轴：`+Y` 向上、`+Z` 向前（阿哈 Blender 实测矩阵）。动漫头不能只抄真人头碰撞球心；2026-12-04 按面网格/发根距离重算为 `localY+0.030, localZ+0.015`、半径 `0.082`（盖 95% 脸部顶点但不吞发根中心）。ChainViewer 的球显示偏小，不能按蓝球视觉直接放大；`r=0.15` 会吞下大量发根，把发根顶离头皮。
 - 阿哈胸廓/颈部比莉莉瘦，`Spine_0→Spine_2` 胸前胶囊不要沿用莉莉 `radius=0.12`，当前缩到 `0.095`；`Spine_2→Neck_1` 颈胶囊从 `0.07` 缩到 `0.05`。
 - `_20` 的 `Hair_*`/`Ahoge` chain node 官方本来就是 `collisionRadius=0.0`；阿哈 visible mesh 不吃这些骨，2026-12-04 曾补到 `0.02` 但方向错误，已改回 `0.0`，避免不可见原始发链参与/干扰碰撞。
-- 阿哈 visible mesh 的毛发权重主要在 `Pc` 骨（Blender 2026-12-04 检查：body 81 个 Pc 组、无 Hair 组），所以实际发型物理是 `_00` 里的 `Pc` chain。2026-12-04 起不再只调 PMX 转换参数，而是把官方 `Hair_B_end` 结构移植到 15 条头发 `Pc` 链：独立 hair setting（当前热补丁 id 9，`gravityY=-15`、`springForce=0.01`、`hardness≈0.302`、`groupDefaultAttr=0`）、组 `attrFlags=33971`、`endRotConstMax=12.5`、节点 `gravityCoef/windCoef=1`、`collisionRadius=0`、`collisionFilterFlags=4`、`angleMode=1`、角度限制按节点 `15°/30°/45°/60°+` 递增。非头发 `Pc` 链仍用原 setting id 7（`gravityY=-12`），避免裙摆/袖子被发链参数拖塌。
-- 阿哈裙摆也不要用 PMX mass 近似：visible 裙摆主体是 6 条裙片链 `Pc61/65/67/69/72/75`，另有挂在裙片上的星饰链 `Pc25/48`。2026-12-04 起这 8 条移植官方 `chc001_30_00.chain.53` 的 `Skirt02_chain00_end` 结构（选它是因为官方同样 6 条 Skirt、5 节点裙链）：独立 skirt setting（当前热补丁 id 10，`gravityY=-30`、`springForce≈0.021952`、`damping≈0.117649`、`hardness=0`、`groupDefaultAttr=32`）、组 `attrFlags=33803`、`endRotConstMax=12.566`、节点 `gravityCoef=1`、`angleMode=1`、角度限制 `1.57rad`、`collisionRadius≈0.02/0.03`、`collisionFilterFlags=-1`。官方裙摆重力本来就是 -30/-40 量级，远比头发的 -15 强。
-- 主长发链 `Pc07_14`/`Pc33_14` 必须裁掉头顶第一节、从肩部 `Pc*_04` 开始物理。2026-12-04 曾按用户要求恢复 5 节点全链测试，结果头顶层和下层发片被拆成两套运动，画面出现“双层头发”；已回到 4 节点肩部起始。`Pc*_00` 头顶段刚随 Head，既能避免双层，也能减少发根被顶开/头皮露出。
+- 阿哈 visible mesh 的毛发权重主要在 `Pc` 骨（Blender 2026-12-04 检查：body 81 个 Pc 组、无 Hair 组），所以实际发型物理是 `_00` 里的 `Pc` chain。2026-12-04 起不再只调 PMX 转换参数，而是把官方 `Hair_B_end` 结构移植到 15 条头发 `Pc` 链：独立 hair setting（重建后 id 8；id 会随模板 setting 数变化，`gravityY=-15`、`springForce=0.01`、`hardness≈0.302`、`groupDefaultAttr=0`）、组 `attrFlags=33971`、`endRotConstMax=12.5`、节点 `gravityCoef/windCoef=1`、`collisionRadius=0`、`collisionFilterFlags=4`、`angleMode=1`、角度限制按节点 `15°/30°/45°/60°+` 递增。非头发 `Pc` 链仍用原 setting id 7（`gravityY=-12`），避免裙摆/袖子被发链参数拖塌。
+- 阿哈裙摆也不要用 PMX mass 近似：visible 裙摆主体是 6 条裙片链 `Pc61/65/67/69/72/75`，另有挂在裙片上的星饰链 `Pc25/48`。2026-12-04 起这 8 条移植官方 `chc001_30_00.chain.53` 的 `Skirt02_chain00_end` 结构（选它是因为官方同样 6 条 Skirt、5 节点裙链）：独立 skirt setting（重建后 id 9，`gravityY=-30`、`springForce≈0.021952`、`damping≈0.117649`、`hardness=0`、`groupDefaultAttr=32`）、组 `attrFlags=33803`、`endRotConstMax=12.566`、节点 `gravityCoef=1`、`angleMode=1`、角度限制 `1.57rad`、`collisionRadius≈0.02/0.03`、`collisionFilterFlags=-1`。官方裙摆重力本来就是 -30/-40 量级，远比头发的 -15 强。
+- 主长发链 `Pc07_14`/`Pc33_14` 不要再裁掉头顶第一节。2026-12-04 的 4 节点肩部起始版会让 chain 丢失 `Pc*_00`/Head 锚定，出现“脸往下、头发还在原位”；用户确认 5 节点整条链形态本身没问题。真正的分离根因是 `hei`/`body` 高位蒙皮残留 `Neck_1`，应修权重而不是裁 chain；当前管线 `enable_shoulder_phys_trim=False`，保留完整 5 节点链。
 - 普通胶囊 `shape=2` 只看 `radius`，`endRadius` 无效；要首末不同半径必须写 `shape=5`（TaperedCapsule）。RE4R 官方 chain v53 有形状 5 实例，不是荒野独占。
 - 调穿模顺序：先修角度限制/朝向 → 确认 `modelCollisionSearch=1`、Quality/stepTime、官方 group/settings attr、合法碰撞旋转 → 按实际头部包络调碰撞体中心/半径 → 再调节点半径/形状 → 最后才考虑 link collision。碰撞体不是越多越好。
 - 碰撞体几何可用 Blender 叠加检查：`ptools/re4r_mod/draw_chain_collisions_blender.py` 读取 `chain_collision_shapes.json`，在 `viewer.blend` 里按骨骼静态位置生成彩色球/胶囊，输出 `run/viewer_chain_collision.blend` 与 `run/chain_collision_preview.png`；`_00` 默认显示，`_20` 放在隐藏集合 `ChainCollision_20`。

@@ -1068,6 +1068,48 @@ for _name, _objs in by_name.items():
                     _o.vertex_groups[_gi].add([_v.index], 0.0, "REPLACE")
         _moved += 1
     print("HEAD_REBIND", _name, _moved)
+
+# 阿哈发/头皮肤权重修复：PMX「頭」在重定向时落到 Neck_1，低头动画里
+# 脸跟 Head 走、头皮/发帽却留 Neck_1，出现“脸下去了头发还在原位”。
+# hei 不应吃 Neck_1：高位发根/发帽转 Head；低位长发上残留的 Neck_1
+# 转移到该点主导的 Pc 发链，避免把发梢重新绑死。body 只迁移头高区，颈皮留 Neck_1。
+def _vg_weight(_v, _idx):
+    for _g in _v.groups:
+        if _g.group == _idx:
+            return _g.weight
+    return 0.0
+
+def _move_neck_weight(_name, _head_only_fn=None, _hei_pc_fallback=False):
+    _o = by_name.get(_name)
+    _o = _o[0] if isinstance(_o, list) and _o else None
+    if _o is None or "Neck_1" not in _o.vertex_groups:
+        return
+    _nk = _o.vertex_groups["Neck_1"]
+    _hg = _o.vertex_groups.get("Head") or _o.vertex_groups.new(name="Head")
+    _moved = 0
+    for _v in _o.data.vertices:
+        _nw = _vg_weight(_v, _nk.index)
+        if _nw <= 1e-4:
+            continue
+        _factor = 1.0
+        if _head_only_fn is not None:
+            _factor = _head_only_fn(_v.co.z)
+        if _factor <= 0:
+            continue
+        _target = _hg
+        if _hei_pc_fallback and _v.co.z < 1.20:
+            _pcs = [(_g.weight, _g.group) for _g in _v.groups
+                    if _g.weight > 0.01 and _o.vertex_groups[_g.group].name.startswith("Pc")]
+            if _pcs:
+                _target = _o.vertex_groups[max(_pcs)[1]]
+        _amount = _nw * _factor
+        _target.add([_v.index], _vg_weight(_v, _target.index) + _amount, "REPLACE")
+        _nk.add([_v.index], _nw - _amount, "REPLACE")
+        _moved += 1
+    print("NECK_HEAD_FIX", _name, _moved)
+
+_move_neck_weight("body", lambda z: 1.0 if z > HEAD_CUT else (0.5 if z > HEAD_CUT - HEAD_BAND else 0.0))
+_move_neck_weight("hei", None, True)
 # 袖权重不动：挂袖布料在 Slv 骨阵上走链物理，紧袖是 PMX 原绑（ひじ→Forearm）。
 # 之前的袖口重绑补丁已撤——网格/权重保持 PMX 原样，修正全部走骨骼。
 #@STAGE 8.5 头罩岛删除+头颈渲染(_20头巾复制品,Neck_1主绑岛z>1.40)
@@ -1422,7 +1464,7 @@ def build_slv_chain():
         c.ChainSettingsList.append(pc_skirt_set)
     terms = {g.terminateNodeName for g in c.ChainGroupList}
     pc_groups = 0
-    enable_shoulder_phys_trim = True
+    enable_shoulder_phys_trim = False  # 用户确认 5 节整条发链形态正常；分离根因是 Neck_1/Head 蒙皮，不再裁根节
     for chn in CHAINS:
         if len(chn["pc"]) < 2:
             continue  # 单骨链无摆动意义,骨头保留在网格里刚随父级
