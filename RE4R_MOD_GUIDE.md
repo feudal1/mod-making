@@ -520,3 +520,42 @@ un\deploy_breast.py部署13位置。管线RIGID_CHEST跳过逻辑已于2026-12-0
 un/analyze_mesh_weights.py(Blender 批量,按子网格统计主导骨分布+胸区/低摆区刚性计数),rest pose 下隐形的错配只有数顶点才能发现。
 - 物理骨上有没有皮肤,一张分布表定生死:本次胸区(z1.15-1.45)实测 Pc21_02 159+Pc46_02 149 个主导顶点,chest_R/L 依旧为 0——和旧解剖一致,胸链参数必须用在这两条 Pc 链上。
 
+
+
+## 经验总结(2026-12-04 发/胸/裙三轮联调收官)
+
+### 一、PMX 原生胸部物理结构(解包实测)
+
+原版阿哈 PMX 胸部左右各一条 3 节链,3 个串联关节:
+
+- 胸根→体干:**限位全 0 完全锁死**,胸根不独立动
+- 第二段:±0.349rad(20°)
+- 末端段:±0.436/0.262/0.175rad(25°/15°/10°)
+- 刚体质量沿链衰减 1.0→0.5→0.1,末端轻才能颤
+- 关节 spring_constant **全 0**:原生设计是纯摆动无弹簧,阻尼出弹性
+
+Pc21/Pc46 链就是这两条原生胸链的转换,骨链结构是原生的;但驱动参数必须用 RE 化近似(提弗洛斯 springForce=0.1+75°锥),因为 MMD 胸部物理很大程度靠刚体互相碰撞托举,RE chain 没有这套体系,直接换算必塌。想更贴近原版手感可以把 angleLimitRad 从 1.309 往 0.35~0.45 收(原生限位只有 20~25°)。
+
+### 二、跨部位通用方法论(三轮验证)
+
+1. **调物理前先解剖权重,别调空气**。胸(chest_R/L 上零皮肤)、发(後髪7/8 权重回落 Head)、裙(解剖确认 100% 健康不用修)三个部位用同一张分布表定生死,两个有病一个没病——不数顶点永远不知道。rest pose 下错配完全隐形,工具:ptools/re4r_mod/analyze_mesh_weights.py(Blender 批量统计子网格主导骨+区域刚性计数)。
+2. **把权重渲染成色块图,原版/转换版并排**。
+ender_hair_physics_assignments.py+
+ender_original_hair_physics.py 输出到 ts-assistant public/modref/,监控页 ModHairPhysicsMonitor.tsx 直读。肉眼对色块比瞪 chain 参数表快一个数量级。
+3. **RE chain 形状 = springForce 回位 × 重力下垂 × 锥限位三力平衡**,不是 PMX 刚体碰撞。三者缺一必塌/必硬:乳摇(0.1 弹簧+75°锥)、发(0.01 弹簧+15~60°递增锥)、裙(0.022 弹簧+90°锥+hardness=0)是三套不同平衡点,必须**独立 settings id**,共用会互相拖垮。
+4. **官方 chain 结构 > PMX 参数换算**。 hair 学 Hair_B_end、裙学 chc001 Skirt02、胸学提弗洛斯逆向——官方/实测 working 值的 group attr、endRotConstMax、gravityCoef=1、angleMode=1 都是整套组合的,单抄一两个字段没意义。
+5. **子骨继承父链再独立跑 chain = 双重驱动**(碎毛根因);但关多少以实测为准,大分支链(Pc12/Pc37)必须留物理,否则上半截僵住像断掉。
+6. **物理骨预算裁短链时,被裁权重必须显式重映射到幸存链**,不能沿父级自由回落——回落到刚性骨就是死区(後髪7/8 的灰白细丝)。1 节点 chain 不要造,方向无法定义。
+7. **蒙皮骨映射错误在 rest pose 完全隐形**:頭→Neck_1 而非 Head 导致脸发分离,裁 chain 只是放大器。分离类症状先查权重映射,别动 chain 结构。
+8. **碰撞体按 Blender 实测几何包络定,不是越大越好**:r=0.15 吞发根→头皮被顶开;ChainViewer 蓝球显示偏小,不能照着视觉调。最终 Head 球 r=0.082、盖 95% 脸部顶点但不吞发根中心。
+9. **chain 文件写出=高危操作**:永远先写临时文件+回读验证再替换正本;int 字段 roundtrip 后会变 float,写前必须强制转回(padding/windID/settingsAttrFlags/id 等),否则 struct.error 留半截坏文件。
+10. **管线尾部统一刷新逻辑(如 attrFlags=33803)会吃掉部位特化值**,新部位加进来时记得豁免——胸链 33971 就差点被刷掉。
+
+### 三、CSDN 自动发文管线备忘
+
+- ptools/re4r_mod/csdn/publish_csdn_hair.py:Edge 登录态解密(app_bound key 要 lsass  impersonation+双层 DPAPI)→ bizapi HMAC 签名 → saveArticle。
+- Edge 运行中 Cookies 文件独占锁,sqlite/robocopy /B 都读不了,**只能卷影复制(VSS)** 拿影子副本。
+- 图片两步上传:/resource-api/v1/image/direct/upload/signature 拿凭据(appName=direct_blog_markdown)→ multipart 直传华为 OBS → 回包 data.imageUrl 即 csdnimg.cn 公网地址。OBS 直连偶发 SSL 断连,必须缓存 URL+重试,别让发文流程重传。
+- 新文章发布后公开页 404 是审核中,不是失败;saveArticle 返回 data.url 即最终地址。
+- 副产品:
+un/bisect.py 这种文件名会 shadow 标准库,踩一次 import bisect 炸全家,已改名 isect_chains.py——run 目录脚本起名避开 stdlib 模块名。
