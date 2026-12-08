@@ -10,7 +10,8 @@
 ## 用户说「做这个 mod」时的步骤
 
 1. **探活**  
-   Blender `http://localhost:3000/exec`（CATS、`io_scene_psk_psa`）。UE 4.26 编辑器 Python 口 `localhost:8070`。PSK 默认 `sifu_config.py` 的 `PSK_PATH`。
+   Blender `http://localhost:3000/exec`（CATS、`io_scene_psk_psa`）。UE 4.26 编辑器 Python 口 `localhost:8070`。PSK 默认 `sifu_config.py` 的 `PSK_PATH`。  
+   在活动 Blender 里框了问题部位要给 AI 看时，用 **`BLENDER_LIVE_CONTEXT.md`**：`python -m ptools.blender_skill.live_context -o …\live_selection.md`（不要只靠未保存的 .blend 或 background 读盘）。
 2. **找 PMX**  
    在用户给的文件夹里取 `.pmx`（子目录也搜）。有多份时用主模型，不要用配件/物理单独文件。
 3. **Blender 四阶段**（`my_python` 目录）：
@@ -104,6 +105,7 @@ python -m ptools.blender_skill.sifu_migrate --pmx "D:/models/model.pmx"
 | UE 白模 | BaseColor 没写上 |
 | Cook 成功但游戏还是旧模 | 没覆盖 `pakchunk99-XXX-P.pak`，或游戏占用文件 |
 | 尾巴乱 / 没有尾巴 | 无尾骨会 skip；有尾看 `tail.restored` |
+| 静止姿裙子/袖子扇开，抬手又正常 | 见 `SIFU_CLOTH_WEIGHTS.md`。逆蒙皮前宽松布料必须单骨，弯曲权重放在逆蒙皮之后 |
 | 第 3 步中途失败 | 完整重跑，不要接着坏场景迁 |
 
 ## 输出
