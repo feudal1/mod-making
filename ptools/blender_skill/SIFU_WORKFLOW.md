@@ -109,6 +109,7 @@ python -m ptools.blender_skill.sifu_migrate --pmx "D:/models/model.pmx"
 | 衣服没包住身体、走路穿模 | **不能改网格**。禁止挪顶点、缩放、补面、删面。只改骨骼绑定。见 `SIFU_CLOTH_WEIGHTS.md` 开头的硬规则 |
 | 肩膀皮肤伸出大臂袖口，原版却是包住的 | 肩布在逆蒙皮前被改成 100% `lowerarm`，绕肘掉下去了。用源模型的 `upperarm` 权重重算这一次逆蒙皮，再绑回 `upperarm`。不要整圈拉回对齐姿态，会和袖管拉裂。见 `SIFU_CLOTH_WEIGHTS.md` 肩膀一节 |
 | 脸颊拉出原版脸 | 逆蒙皮把脸皮顶点带离原位，事后改权重送不回去。按顶点序号把 `aligned_T_pose` 的 `Face` / `Face_transparent` 坐标抄回来。不要按最近点去吸，透明脸会吸到脸皮上把边拉长。见 `SIFU_CLOTH_WEIGHTS.md` 脸颊一节 |
+| 全身发光 | 不要另做自发光材质。给当前材质实例的 `ComboMap` 挂一张纯红透明图（RGBA 255,0,0,0），`BaseColor` 不动。见 `SIFU_CLOTH_WEIGHTS.md` 全身发光一节 |
 | 第 3 步中途失败 | 完整重跑，不要接着坏场景迁 |
 
 ## 输出
