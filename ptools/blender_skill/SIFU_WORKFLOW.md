@@ -106,6 +106,7 @@ python -m ptools.blender_skill.sifu_migrate --pmx "D:/models/model.pmx"
 | Cook 成功但游戏还是旧模 | 没覆盖 `pakchunk99-XXX-P.pak`，或游戏占用文件 |
 | 尾巴乱 / 没有尾巴 | 无尾骨会 skip；有尾看 `tail.restored` |
 | 静止姿裙子/袖子扇开，抬手又正常 | 见 `SIFU_CLOTH_WEIGHTS.md`。逆蒙皮前宽松布料必须单骨，弯曲权重放在逆蒙皮之后 |
+| 衣服没包住身体、走路穿模 | **不能改网格**。禁止挪顶点、缩放、补面、删面。只改骨骼绑定。见 `SIFU_CLOTH_WEIGHTS.md` 开头的硬规则 |
 | 第 3 步中途失败 | 完整重跑，不要接着坏场景迁 |
 
 ## 输出
