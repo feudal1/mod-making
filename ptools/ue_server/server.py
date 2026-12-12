@@ -228,11 +228,10 @@ def stop_simple_json_server():
         return True
     return False
 
-# 使用示例
-if __name__ == "__main__":
-    # 启动简单JSON服务器
-    server = start_simple_json_server()
-    if server:
+# StartupScripts 与 `py server.py` 都会执行本文件；统一在此拉起 8070。
+if not getattr(start_simple_json_server, 'server_instance', None):
+    _boot = start_simple_json_server()
+    if _boot:
         unreal.log("简单JSON服务器已启动")
     else:
         unreal.log_error("服务器启动失败")

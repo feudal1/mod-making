@@ -1,5 +1,6 @@
 
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -262,7 +263,9 @@ def build_sifu_mod(ue_project_dir: Path | str = "", sifu_dir: Path | str = ""):
         shutil.rmtree(char_dir / "_Shared")
         print(" 已删除 _Shared 文件夹")
 
-    if (char_dir / "Skeleton").exists():
+    if os.environ.get("SIFU_KEEP_SKELETON") == "1":
+        print(" 保留 Skeleton 文件夹（这次骨架要进包）")
+    elif (char_dir / "Skeleton").exists():
         shutil.rmtree(char_dir / "Skeleton")
         print(" 已删除 Skeleton 文件夹")
 
