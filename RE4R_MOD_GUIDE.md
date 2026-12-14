@@ -62,6 +62,8 @@ REFramework 在 RE4R 里的配置正本是**游戏根目录 `re2_fw_config.txt`*
 
 修复：用 `python -m ptools.re4r_mod.pack_mod_zip <源目录> <输出.zip> [--prefix natives]` 重打包——只写文件条目、`/` 分隔、无目录条目，写完回读自验（条目数、无反斜杠、无目录条目、逐文件 SHA-256 与源一致）。别再拿 `Compress-Archive` 出包；解压验包用 `Expand-Archive` 或 7-Zip 都行。
 
+**出包要按「全量引用」取**：直接从游戏目录 `natives` 全量拷（排除 `*.bak*`），不要只从 `pkg` 复制——`pkg` 漏过 `_20` 头纱的 `ch/Nakomi/Alpha_ALBD.tex`，而 `cha000_20.mdf2.32` / `cha003_20.mdf2.32` 都引用它，别人装上就**卡在加载界面无限读条**（不是崩）。同理 `pkg` 还漏了 `drs2_ALBD/EMI`、43KB 版 `chain.53`、替换小刀 `wp50/wp5000`。出包后用 `python -m ptools.re4r_mod.check_tex_refs <zip|natives目录>` 自检 mdf→贴图引用，缺一张就会卡加载。
+
 ## 材质
 
 mdf 顺序：`body, metal2, hei, dress2, jin, yifu`。着色器 `_Chainsaw/MasterMaterial/Master/Env_Default_Emissive.mmtr`。物体名 `Group_0_Sub_0__body` 到 `Sub_5__yifu`。
