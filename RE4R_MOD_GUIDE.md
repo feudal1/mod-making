@@ -42,6 +42,8 @@ blender --background --python ptools/re4r_mod/build_retarget.py -- donor.mesh pm
 
 玩家是 `natives\STM\_Chainsaw\Character\ch\cha0\cha000`，不是 `chc0`。REFramework 的 `LooseFileLoader_Enabled=true`。
 
+REFramework 在 RE4R 里的配置正本是**游戏根目录 `re2_fw_config.txt`**（沿用 re2_ 前缀，日志也是 `re2_framework_log.txt`）；根目录那个 `re4_fw_config.txt` 是早先自造的，游戏根本不读，改它等于没改。想确认松散文件真的被加载，把 `re2_fw_config.txt` 里 `LooseFileLoader_LogLooseFiles` / `LooseFileLoader_LogAccessedFiles` 改 true，进游戏看 `reframework_loose_files.txt`。
+
 | 用途 | 路径 |
 |---|---|
 | 捐赠网格 | `E:\mod_make\RE4_Fischl\guide_run\DuskJianghu\...\cha0\cha000\00\cha000_00.mesh.221108797` |
@@ -53,6 +55,12 @@ blender --background --python ptools/re4r_mod/build_retarget.py -- donor.mesh pm
 | 贴图 | `...\ch\Dimcirui\` |
 
 手枪挂在 `Forearm → Hand → Hand_end → Wep`。转肘时掌骨落到掌心，枪跟着掌骨走。
+
+## 打包发布 zip（Fluffy 报 `CopyFile failed`）
+
+2026-12-14 用户装莉莉包报 `Installed mod with errors: lili (9 files failed to copy)`，9 行 `Error: CopyFile failed with`，但 `Backed up 74 / Copied 74`——74 个真文件其实全复制成功。原因在包本身：`PowerShell Compress-Archive`（Windows PowerShell 5.1）写出的 zip，条目名用 `\` 分隔（84 条里 83 条），并且额外写了 9 条以 `\` 结尾的目录条目；Fluffy 把目录条目当普通文件去 CopyFile，于是正好 9 行失败。`Modified 49 paths in game archives` 只是 Fluffy 刷自己的 ArchiveList，正常。
+
+修复：用 `python -m ptools.re4r_mod.pack_mod_zip <源目录> <输出.zip> [--prefix natives]` 重打包——只写文件条目、`/` 分隔、无目录条目，写完回读自验（条目数、无反斜杠、无目录条目、逐文件 SHA-256 与源一致）。别再拿 `Compress-Archive` 出包；解压验包用 `Expand-Archive` 或 7-Zip 都行。
 
 ## 材质
 
