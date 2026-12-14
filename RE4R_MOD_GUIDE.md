@@ -64,6 +64,8 @@ REFramework 在 RE4R 里的配置正本是**游戏根目录 `re2_fw_config.txt`*
 
 **出包要按「全量引用」取**：直接从游戏目录 `natives` 全量拷（排除 `*.bak*`），不要只从 `pkg` 复制——`pkg` 漏过 `_20` 头纱的 `ch/Nakomi/Alpha_ALBD.tex`，而 `cha000_20.mdf2.32` / `cha003_20.mdf2.32` 都引用它，别人装上就**卡在加载界面无限读条**（不是崩）。同理 `pkg` 还漏了 `drs2_ALBD/EMI`、43KB 版 `chain.53`、替换小刀 `wp50/wp5000`。出包后用 `python -m ptools.re4r_mod.check_tex_refs <zip|natives目录>` 自检 mdf→贴图引用，缺一张就会卡加载。
 
+**2026-12-14 验收**：`re4r_lili_v72_full.zip`（88 natives + README，45,383,900 字节，SHA256 `74ab2366…ec0664`）对方机器实测通过——Leon 默认服装读档进村正常；`LooseFileLoader_LogLooseFiles=true` 日志读到 `ch/Nakomi/Alpha_ALBD.tex.143221013`、`cha000_20.mesh/.mdf2.32/.chain.53`、小刀 mesh/贴图，无 file not found、无 cha0/Chainsaw 报错。与旧包逐字节比：74 文件完全相同，仅新增 14 个引用件。装法要**先删 `natives\cha0` 再解压覆盖**，别在上个角色残留上盖。
+
 ## 材质
 
 mdf 顺序：`body, metal2, hei, dress2, jin, yifu`。着色器 `_Chainsaw/MasterMaterial/Master/Env_Default_Emissive.mmtr`。物体名 `Group_0_Sub_0__body` 到 `Sub_5__yifu`。
